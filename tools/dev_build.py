@@ -31,7 +31,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FLASH = 2 * 1024 * 1024
 FIRM, CODECS, END = 0xE000, 0xE0000, 0x150000   # as the source's tools/yp3/package.py
 # The SL6806's players: the firmware, by board, and the codecs, 1 MiB
-SL6806_FIRM, SL6806_CODECS, SL6806_END = {"yp4": 0x10000, "m7": 0xC000}, 0x100000, 0x200000
+SL6806_FIRM, SL6806_AREA = {"yp4": 0x10000, "m7": 0xC000}, 0x100000
+# A build names where they go (a CPU address); one from before 2026-12-23 has them here
+SL6806_MARK, SL6806_XIP, SL6806_CODECS = "__xip_codec_area", 0xC00000, 0x100000
 # The Lark chip's players: a rescue stub, which no package has, then Rockbox
 LARK_STUB, LARK_FIRM, LARK_END = 0x14000, 0x15000, 0x1BB000
 RAM_MB = {"yp3": 1, "yp3t28m": 1, "yp4": 1, "m7": 1, "ts17": 4, "ts28": 4}
@@ -131,9 +133,13 @@ class Build:
             self.run([sys.executable, self.source / "tools/yp3/package.py",
                       "--board", self.player, elf, out])
             image, data = out.read_bytes(), codecs.read_bytes()
-            if firm + len(image) > SL6806_CODECS or SL6806_CODECS + len(data) > SL6806_END:
+            symbols = subprocess.run([f"{self.cc}nm", elf], check=True, text=True,
+                                     stdout=subprocess.PIPE).stdout
+            mark = re.search(rf"^(\w+) \w {SL6806_MARK}$", symbols, re.MULTILINE)
+            at = int(mark[1], 16) - SL6806_XIP if mark else SL6806_CODECS
+            if firm + len(image) > at or len(data) > SL6806_AREA:
                 raise SystemExit("the firmware or the codecs don't fit")
-            return firm, image.ljust(SL6806_CODECS - firm, b"\xff") + data
+            return firm, image.ljust(at - firm, b"\xff") + data
         erased, out = self.folder / "erased.bin", self.folder / "flash.bin"
         erased.write_bytes(b"\xff" * FLASH)
         self.run([sys.executable, self.source / "tools/yp3/package.py", elf, erased, out])

@@ -44,7 +44,9 @@ own open drivers use.
     tools/fetch-release.sh d6e563558b-261222 yp3
     python3 -m http.server -d web
 
-`build/shamrock` without arguments prints its commands.
+`build/shamrock` without arguments prints its commands. `trap` and `call` let a
+host talk to the firmware's own functions: `test/shell.py` uses them in place of a
+USB serial port, to type into the shell that Rockbox's dev builds have.
 
 `tools/dev_build.py` builds a Rockbox commit for the page's list of dev builds.
 
@@ -54,6 +56,7 @@ own open drivers use.
     node test/card.mjs PACKAGE      # the card's saved changes
     test/sound.py PLAYER PACKAGE    # decoded sound against ffmpeg's (numpy)
     test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
+    test/shell.py PLAYER ELF PACKAGE       # a dev build's shell, by trap and call
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
