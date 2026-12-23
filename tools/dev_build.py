@@ -3,7 +3,7 @@
 """Builds one Rockbox commit for the page's list of dev builds.
 
     tools/dev_build.py --rockbox REPO --branch BRANCH [--commit COMMIT]
-        --player yp3t28m|ts17|ts28 --cc PREFIX [--card DIR] [--jobs N]
+        --player yp3t28m|yp4|m7|ts17|ts28 --cc PREFIX [--card DIR] [--jobs N]
 
 Makes build/dev/VERSION/: the package Shamrock opens and the archive of the
 source it was built from. The build runs in what that archive unpacks to, so
@@ -30,11 +30,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FLASH = 2 * 1024 * 1024
 FIRM, CODECS, END = 0xE000, 0xE0000, 0x150000   # as the source's tools/yp3/package.py
+# The SL6806's players: the firmware, by board, and the codecs, 1 MiB
+SL6806_FIRM, SL6806_CODECS, SL6806_END = {"yp4": 0x10000, "m7": 0xC000}, 0x100000, 0x200000
 # The Lark chip's players: a rescue stub, which no package has, then Rockbox
 LARK_STUB, LARK_FIRM, LARK_END = 0x14000, 0x15000, 0x1BB000
-RAM_MB = {"yp3": 1, "yp3t28m": 1, "ts17": 4, "ts28": 4}
-TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "ts17": "TS17", "ts28": "TS28"}
-SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "ts17": "TS17", "ts28": "TS28"}  # of their config
+RAM_MB = {"yp3": 1, "yp3t28m": 1, "yp4": 1, "m7": 1, "ts17": 4, "ts28": 4}
+TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "yp4": "YP4", "m7": "M7",
+          "ts17": "TS17", "ts28": "TS28"}
+SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "yp4": "YP3", "m7": "YP3",
+            "ts17": "TS17", "ts28": "TS28"}     # of their config
 
 
 def git(repo: Path, *args: str) -> str:
@@ -68,7 +72,9 @@ class Build:
         self.env = os.environ | {"VERSION": version, "SOURCE_DATE_EPOCH": str(epoch),
                                  "TC": args.cc}
         # this PC's folders stay out of what assert() and the like name
-        self.defines = (f"EXTRA_DEFINES=-D{SWITCHES[args.player]}_RECOVERY_WATCHDOG "
+        # without the second switch the SL6806's power-off only waits for the watchdog
+        off = "-DYP4_REAL_POWEROFF " if args.player in SL6806_FIRM else ""
+        self.defines = (f"EXTRA_DEFINES=-D{SWITCHES[args.player]}_RECOVERY_WATCHDOG {off}"
                         f"-ffile-prefix-map={source}=. -ffile-prefix-map={folder}=build")
         folder.mkdir(parents=True, exist_ok=True)
         if not (folder / "Makefile").exists():
@@ -120,6 +126,14 @@ class Build:
             if image[8:12] != b"RBRS" or LARK_STUB + len(image) > LARK_END:
                 raise SystemExit("no rescue stub before the firmware, or it doesn't fit")
             return LARK_FIRM, image[LARK_FIRM - LARK_STUB:]
+        if self.player in SL6806_FIRM:
+            out, firm = self.folder / "flash.bin", SL6806_FIRM[self.player]
+            self.run([sys.executable, self.source / "tools/yp3/package.py",
+                      "--board", self.player, elf, out])
+            image, data = out.read_bytes(), codecs.read_bytes()
+            if firm + len(image) > SL6806_CODECS or SL6806_CODECS + len(data) > SL6806_END:
+                raise SystemExit("the firmware or the codecs don't fit")
+            return firm, image.ljust(SL6806_CODECS - firm, b"\xff") + data
         erased, out = self.folder / "erased.bin", self.folder / "flash.bin"
         erased.write_bytes(b"\xff" * FLASH)
         self.run([sys.executable, self.source / "tools/yp3/package.py", elf, erased, out])
@@ -132,8 +146,8 @@ class Build:
 
 def check_theme(player: str, source: Path, card: Path) -> None:
     """A touch player's first start loads its config's theme."""
-    if player == "yp3":
-        return      # its config names the YP3-T28M's
+    if player in ("yp3", *SL6806_FIRM):
+        return      # the YP3's config names the YP3-T28M's
     config = source / f"firmware/export/config/{SWITCHES[player].lower()}.h"
     theme = re.search(r'^#define DEFAULT_THEME +"(.+)"', config.read_text(), re.MULTILINE)
     if theme and not (card / f".rockbox/themes/{theme[1]}.cfg").exists():
