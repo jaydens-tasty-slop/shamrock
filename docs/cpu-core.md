@@ -50,11 +50,17 @@ thing to try, starting with that crash.
 
 ## Ours
 
-`emu/cpu.c` and `emu/decode.c`: about 1,900 lines for ARMv7E-M without an FPU,
-which is what the YP3, T28M and TS28 builds use. shamrock.wasm, with the YP3's
-hardware and the package loader, is 94 KB (37 KB gzipped). It needs no threads.
+`emu/cpu.c`, `emu/decode.c` and `emu/fpu.c`: about 2,650 lines for ARMv7E-M with
+its single-precision FPU, which many games are built for. shamrock.wasm, with
+the YP3's hardware and the package loader, is 107 KB (43 KB gzipped). It needs
+no threads.
+
+The FPU is integer arithmetic, for the ARM's rounding, NaNs and flags on every
+host. The host's own add and multiply stand in only where they give the same.
 
 QEMU is still the reference: `test/cpu_vs_qemu.py` runs random instructions
 with random registers and flags on native QEMU and on ours and compares
-registers, flags and memory after each. 39,000 agree. Faults put into our core
-on purpose are caught. It doesn't cover exceptions, faults or timing.
+registers, flags and memory after each. 120,000 agree, FPU ones in every
+rounding mode among them. SVC and PendSV handlers, nested and in a row, check
+what exceptions do with the FPU's registers, saved at once or later. Faults put
+into our core on purpose are caught. It doesn't cover faults or timing.

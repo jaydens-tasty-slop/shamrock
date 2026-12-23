@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* ARMv7E-M (Thumb-2 with the DSP extension, no FPU) decoded once into ops
+/* ARMv7E-M (Thumb-2 with the DSP extension and the FPU) decoded once into ops
  * the interpreter in cpu.c switches on. */
 #ifndef SHAMROCK_DECODE_H
 #define SHAMROCK_DECODE_H
@@ -51,6 +51,13 @@ enum fn {
     OP_CLZ, OP_RBIT, OP_REV, OP_REV16, OP_REVSH,
     OP_QADD, OP_QSUB, OP_QDADD, OP_QDSUB, OP_SEL, OP_PARALLEL,
     OP_SSAT, OP_USAT, OP_SSAT16, OP_USAT16, OP_PKHBT, OP_PKHTB,
+    OP_V,                           /* a: an enum vfp, with d, n and imm as its m */
+    OP_VLDR, OP_VSTR,               /* a singles from d on, at n + imm */
+    OP_VLDM, OP_VSTM,               /* imm singles from d on; a as for LDM */
+    OP_VPUT, OP_VGET,               /* single n = register d, and back */
+    OP_VPUT2, OP_VGET2,             /* singles n, n + 1 and registers d, m */
+    OP_VMSR, OP_VMRS,               /* d; 15: the flags */
+    OP_NOCP,                        /* a coprocessor there isn't */
     OP_NOP, OP_WFI, OP_CPS, OP_MRS, OP_MSR, OP_SVC, OP_UNDEFINED, OP_COUNT
 };
 

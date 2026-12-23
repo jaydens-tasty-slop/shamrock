@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <string.h>
 #include "decode.h"
+#include "fpu.h"
 
 #define BITS(v, hi, lo) (((v) >> (lo)) & ((2u << ((hi) - (lo))) - 1))
 #define FLAGS (OP_ANDS_I - OP_AND_I)        /* from an ALU op to its S form */
@@ -492,6 +493,114 @@ static bool branch_or_control(struct op *o, uint32_t pc, uint16_t h, uint16_t h2
     return false;
 }
 
+/* A register number: single V:X; double as its first single */
+static unsigned vreg(unsigned v, unsigned x, bool two) { return two ? x << 5 | v << 1 : v << 1 | x; }
+
+static bool vfp_data(struct op *o, uint16_t h, uint16_t h2)
+{
+    static const uint8_t two[8][2] = {
+        { V_MLA, V_MLS }, { V_NMLS, V_NMLA }, { V_MUL, V_NMUL }, { V_ADD, V_SUB },
+        { V_DIV, V_DIV }, { V_FNMS, V_FNMA }, { V_FMA, V_FMS },
+    };
+    unsigned which = (h >> 5 & 4) | (h >> 4 & 3), op = h2 >> 6 & 1, top = h2 >> 7 & 1;
+    o->fn = OP_V;
+    o->d = vreg(h2 >> 12, h >> 6 & 1, false);
+    o->n = vreg(h & 15, top, false);
+    o->imm = vreg(h2 & 15, h2 >> 5 & 1, false);
+    if (which != 7) {
+        o->a = two[which][op];
+        o->cost = o->a == V_DIV ? 14 : o->a >= V_MLA && o->a <= V_FNMS ? 3 : 1;
+        return which != 4 || !op;
+    }
+    if (!op) {
+        uint32_t v = (h & 15u) << 4 | (h2 & 15);
+        o->a = V_MOVI;
+        o->imm = (v & 0x80) << 24 | (v & 0x40 ? 0x3e000000 : 0x40000000) | (v & 0x3f) << 19;
+        return !(h2 & 0xa0);
+    }
+    switch (h & 15) {
+    case 0: o->a = top ? V_ABS : V_MOV; return true;
+    case 1:
+        o->a = top ? V_SQRT : V_NEG;
+        o->cost = top ? 14 : 1;
+        return true;
+    case 2: o->a = V_HALF_TO; o->n = top; return true;
+    case 3: o->a = V_TO_HALF; o->n = top; return true;
+    case 4: o->a = top ? V_CMPE : V_CMP; return true;
+    case 5: o->a = top ? V_CMPEZ : V_CMPZ; return true;
+    case 8: o->a = top ? V_FROM_S32 : V_FROM_U32; return true;
+    case 12: o->a = top ? V_TO_U32_Z : V_TO_U32; return true;
+    case 13: o->a = top ? V_TO_S32_Z : V_TO_S32; return true;
+    case 10: case 11: case 14: case 15: {
+        unsigned bits = top ? 32 : 16, below = (h2 & 15) << 1 | (h2 >> 5 & 1);
+        o->a = h & 4 ? V_TO_FIXED : V_FROM_FIXED;
+        o->n = (h & 1) | top << 1;
+        o->imm = bits - below;
+        return below <= bits;
+    }
+    }
+    return false;
+}
+
+static bool vfp(struct op *o, uint32_t pc, uint16_t h, uint16_t h2)
+{
+    bool two = h2 >> 8 & 1, load = h >> 4 & 1;
+    unsigned rt = h2 >> 12, x = h >> 6 & 1;
+
+    if ((h2 >> 9 & 7) != 5) {
+        o->fn = OP_NOCP;
+        return true;
+    }
+    if (h >> 12 == 15)
+        return false;
+    if (h & 0x200) {
+        if (!(h2 & 0x10))
+            return !two && vfp_data(o, h, h2);
+        o->d = rt;
+        if (two) {                          /* half a double */
+            o->fn = load ? OP_VGET : OP_VPUT;
+            o->n = vreg(h & 15, 0, true) + (h >> 5 & 1);
+            return !(h & 0xc0) && !(h2 & 0xe0);
+        }
+        o->fn = load ? OP_VGET : OP_VPUT;
+        o->n = vreg(h & 15, h2 >> 7 & 1, false);
+        if (h >> 5 & 7) {
+            o->fn = load ? OP_VMRS : OP_VMSR;
+            return (h & 0xef) == 0xe1;
+        }
+        return true;
+    }
+    if (!(h & 0x1a0)) {                     /* two registers */
+        o->fn = load ? OP_VGET2 : OP_VPUT2;
+        o->d = rt;
+        o->m = h & 15;
+        o->n = vreg(h2 & 15, h2 >> 5 & 1, two);
+        o->cost = 2;
+        return x && (h2 & 0xd0) == 0x10 && o->n < 31;
+    }
+    unsigned words = h2 & 255;
+    o->n = h & 15;
+    o->d = vreg(rt, x, two);
+    if ((h & 0x120) == 0x100) {
+        o->fn = load ? OP_VLDR : OP_VSTR;
+        o->a = two ? 2 : 1;
+        o->imm = h & 0x80 ? words * 4 : -words * 4;
+        o->cost = 1 + o->a;
+        if (o->n == 15) {
+            o->n = ZERO;
+            o->imm += (pc + 4) & ~3u;
+        }
+        return o->d + o->a <= 32;
+    }
+    if (!(h & 0x100) == !(h & 0x80))        /* up from the base, or down to it */
+        return false;
+    o->fn = load ? OP_VLDM : OP_VSTM;
+    o->a = (h >> 5 & 1) | (h & 0x100 ? 2 : 0);
+    o->imm = words;
+    o->cost = 1 + words;
+    return words && !(two && words & 1) && o->d + words <= 32;
+}
+
 static bool thumb32(struct op *o, uint32_t pc, uint16_t h, uint16_t h2)
 {
     unsigned rd = h2 >> 8 & 15, rn = h & 15;
@@ -563,8 +672,7 @@ static bool thumb32(struct op *o, uint32_t pc, uint16_t h, uint16_t h2)
         shifted(o, type, amount);
         return data_op(o, opcode, flags, type || amount ? T : R);
     }
-    case 6: case 7: case 14: case 15:
-        return false;                       /* coprocessors: no FPU */
+    case 6: case 7: case 14: case 15: return vfp(o, pc, h, h2);
     case 12: return load_store(o, pc, h, h2);
     case 13:
         if (h & 0x100)

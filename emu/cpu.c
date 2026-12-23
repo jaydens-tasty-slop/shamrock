@@ -8,6 +8,7 @@
 #include <string.h>
 #include "cpu.h"
 #include "decode.h"
+#include "fpu.h"
 
 #define PAGE_SHIFT 8
 #define NS_SHIFT   12               /* guest time counts in 1/4096 ns */
@@ -19,8 +20,10 @@ enum { NMI = 2, HARDFAULT, MEMFAULT, BUSFAULT, USAGEFAULT, SVCALL = 11, DEBUGMON
 
 enum { CFSR_IACC = 1u << 0, CFSR_IBUS = 1u << 8, CFSR_PRECISE = 1u << 9,
        CFSR_BFARVALID = 1u << 15, CFSR_UNDEF = 1u << 16, CFSR_INVSTATE = 1u << 17,
-       CFSR_INVPC = 1u << 18, CFSR_UNALIGNED = 1u << 24, CFSR_DIVZERO = 1u << 25 };
-#define EXC_RETURN 0xffffffe1u      /* | 8 to thread mode, | 4 on PSP */
+       CFSR_INVPC = 1u << 18, CFSR_NOCP = 1u << 19, CFSR_UNALIGNED = 1u << 24, CFSR_DIVZERO = 1u << 25 };
+#define EXC_RETURN 0xffffffe1u      /* | 8 to thread mode, | 4 on PSP, | 16 no FPU state */
+enum { NPRIV = 1, SPSEL = 2, FPCA = 4 };                    /* CONTROL */
+enum { LSPACT = 1u << 0, LSPEN = 1u << 30, ASPEN = 1u << 31 };  /* FPCCR */
 
 struct region {
     uint8_t *mem;
@@ -57,6 +60,9 @@ struct cpu {
     uint8_t priority[EXCEPTIONS];
     uint32_t vtor, aircr, scr, ccr, shcsr, cfsr, hfsr, bfar, mmfar, cpacr, demcr,
              dwt_ctrl, cyccnt_offset;
+    struct fpu fpu;
+    bool fpu_ready;                 /* its next instruction needs no fpu_enter() */
+    uint32_t fpccr, fpcar, fpdscr;
     uint32_t systick_ctrl, systick_load;
     uint64_t systick_at;            /* when it reaches 0, 1/4096 ns */
 };
@@ -191,6 +197,41 @@ static void slow_write(struct cpu *c, uint32_t a, uint32_t v, unsigned size)
     }
 }
 
+/* ---- the FPU's state ---- */
+static bool fpu_allowed(const struct cpu *c)
+{
+    unsigned access = c->cpacr >> 20 & 3;
+    return access == 3 || (access == 1 && (c->exception || !(c->control & NPRIV)));
+}
+
+static void fpu_check(struct cpu *c)
+{
+    c->fpu_ready = fpu_allowed(c) && !(c->fpccr & LSPACT) &&
+                   (c->control & FPCA || !(c->fpccr & ASPEN));
+}
+
+/* Before an FPU instruction: saves what an exception left for later, and
+ * starts a new state where there was none. */
+static void fpu_enter(struct cpu *c)
+{
+    if (!fpu_allowed(c)) {
+        raise_fault(c, USAGEFAULT, CFSR_NOCP);
+        return;
+    }
+    if (c->fpccr & LSPACT) {
+        for (unsigned i = 0; i < 16; i++)
+            slow_write(c, c->fpcar + i * 4, c->fpu.s[i], 4);
+        slow_write(c, c->fpcar + 64, c->fpu.scr, 4);
+        c->left -= 17;
+        c->fpccr &= ~LSPACT;
+    }
+    if (c->fpccr & ASPEN && !(c->control & FPCA)) {
+        c->fpu.scr = c->fpdscr;
+        c->control |= FPCA;
+    }
+    fpu_check(c);
+}
+
 /* ---- exceptions ---- */
 static bool bit(const uint32_t *set, unsigned n) { return set[n >> 5] >> (n & 31) & 1; }
 static void set_bit(uint32_t *set, unsigned n, bool on)
@@ -268,17 +309,26 @@ static void lock_up(struct cpu *c, const char *why)
 static void take(struct cpu *c, unsigned e)
 {
     bool on_psp = c->control & 2, thread = !c->exception;
-    uint32_t sp = c->r[13], align = sp >> 2 & 1, at = (sp - 32) & ~7u;
+    bool fp = c->control & FPCA;
+    uint32_t size = fp ? 104 : 32;
+    uint32_t sp = c->r[13], align = sp >> 2 & 1, at = (sp - size) & ~7u;
     uint32_t frame[8] = { c->r[0], c->r[1], c->r[2], c->r[3], c->r[12], c->r[14],
                           c->pc, psr(c) | align << 9 };
 
-    if (at - c->ram.base > c->ram.size - 32) {
+    if (at - c->ram.base > c->ram.size - size) {
         lock_up(c, "no stack for an exception");
         return;
     }
+    if (fp) {
+        c->fpcar = at + 32;
+        c->fpccr |= LSPACT;
+        if (!(c->fpccr & LSPEN))
+            fpu_enter(c);
+        c->control &= ~FPCA;
+    }
     memcpy(c->ram.mem + (at - c->ram.base), frame, 32);
     drop_code(&c->ram, at - c->ram.base, 32);
-    c->r[14] = EXC_RETURN | 0x10 | (thread ? 8 : 0) | (on_psp ? 4 : 0);
+    c->r[14] = EXC_RETURN | (fp ? 0 : 0x10) | (thread ? 8 : 0) | (on_psp ? 4 : 0);
     if (on_psp) {
         c->r[13] = c->other_sp;
         c->other_sp = at;
@@ -291,6 +341,7 @@ static void take(struct cpu *c, unsigned e)
     c->exception = e;
     c->exclusive = false;
     c->recheck = true;
+    fpu_check(c);
     c->left -= 12;
     uint32_t vector = slow_read(c, c->vtor + e * 4, 4);
     c->pc = vector & ~1u;
@@ -303,7 +354,8 @@ static void take(struct cpu *c, unsigned e)
 static void return_from_exception(struct cpu *c, uint32_t how)
 {
     unsigned e = c->exception;
-    bool to_psp = how & 4;
+    bool to_psp = how & 4, fp = !(how & 0x10);
+    uint32_t size = fp ? 104 : 32;
     uint32_t frame[8];
 
     if (e != NMI)
@@ -318,10 +370,18 @@ static void return_from_exception(struct cpu *c, uint32_t how)
         c->control |= 2;
     }
     uint32_t at = c->r[13];
-    if (at - c->ram.base > c->ram.size - 32) {
+    if (at - c->ram.base > c->ram.size - size) {
         lock_up(c, "no frame to return to");
         return;
     }
+    if (fp && !(c->fpccr & LSPACT)) {
+        memcpy(c->fpu.s, c->ram.mem + (at + 32 - c->ram.base), 64);
+        c->fpu.scr = get(c->ram.mem + (at + 96 - c->ram.base), 4) & FPSCR_BITS;
+        c->left -= 17;
+    }
+    if (fp)
+        c->fpccr &= ~LSPACT;
+    c->control = (c->control & ~FPCA) | (fp ? FPCA : 0);
     memcpy(frame, c->ram.mem + (at - c->ram.base), 32);
     memcpy(c->r, frame, 16);
     c->r[12] = frame[4];
@@ -330,9 +390,10 @@ static void return_from_exception(struct cpu *c, uint32_t how)
     set_flags(c, frame[7]);
     c->ge = frame[7] >> 16 & 15;
     c->exception = frame[7] & 511;
-    c->r[13] = (at + 32) | (frame[7] >> 9 & 1) << 2;
+    c->r[13] = (at + size) | (frame[7] >> 9 & 1) << 2;
     c->exclusive = false;
     c->recheck = true;
+    fpu_check(c);
     c->left -= 10;
 }
 
@@ -451,6 +512,11 @@ static uint32_t scs_read(struct cpu *c, uint32_t a)
     case 0xe000ed38: return c->bfar;
     case 0xe000ed88: return c->cpacr;
     case 0xe000edfc: return c->demcr;
+    case 0xe000ef34: return c->fpccr;
+    case 0xe000ef38: return c->fpcar;
+    case 0xe000ef3c: return c->fpdscr;
+    case 0xe000ef40: return 0x10110021;     /* what the FPU can do */
+    case 0xe000ef44: return 0x11000011;
     }
     return 0;
 }
@@ -525,8 +591,11 @@ static void scs_write(struct cpu *c, uint32_t a, uint32_t v, unsigned size)
         set_bit(c->enabled, USAGEFAULT, v >> 18 & 1);
         break;
     case 0xe000ed2c: c->hfsr &= ~v; break;
-    case 0xe000ed88: c->cpacr = v; break;
+    case 0xe000ed88: c->cpacr = v & 0xf00000; fpu_check(c); break;
     case 0xe000edfc: c->demcr = v; break;
+    case 0xe000ef34: c->fpccr = v & (ASPEN | LSPEN | LSPACT); fpu_check(c); break;
+    case 0xe000ef38: c->fpcar = v & ~7u; break;
+    case 0xe000ef3c: c->fpdscr = v & 0x07c00000; break;
     case 0xe000ef00: set_bit(c->pending, IRQ0 + (v & 255), true); break;
     }
 }
@@ -574,7 +643,8 @@ static void msr(struct cpu *c, unsigned which, uint32_t v, unsigned mask)
             c->r[13] = c->other_sp;
             c->other_sp = sp;
         }
-        c->control = c->exception ? (c->control & 2) | (v & 1) : v & 3;
+        c->control = c->exception ? (c->control & SPSEL) | (v & (NPRIV | FPCA)) : v & 7;
+        fpu_check(c);
         break;
     }
     c->leave = c->recheck = true;
@@ -1149,7 +1219,71 @@ static void run_slice(struct cpu *c)
             if (c->leave)
                 goto out;
             NEXT;
-        case OP_SVC: set_bit(c->pending, SVCALL, true); c->recheck = true; goto out;
+#define FPU() do { if (!c->fpu_ready) { \
+        c->left = left; fpu_enter(c); left = c->left; if (c->fault) goto fault; } } while (0)
+        case OP_V: FPU(); fpu_do(&c->fpu, op->a, op->d, op->n, op->imm); NEXT;
+        case OP_VLDR: {
+            uint32_t at = r[op->n] + op->imm, lo, hi = 0;
+            FPU();
+            READ(lo, at, 4, uint32_t);
+            if (op->a == 2) {
+                READ(hi, at + 4, 4, uint32_t);
+                c->fpu.s[op->d + 1] = hi;
+            }
+            c->fpu.s[op->d] = lo;
+            DONE;
+        }
+        case OP_VSTR:
+            FPU();
+            for (unsigned i = 0; i < op->a; i++)
+                WRITE(r[op->n] + op->imm + i * 4, c->fpu.s[op->d + i], 4);
+            DONE;
+        case OP_VLDM: {
+            uint32_t at = r[op->n] - (op->a & 2 ? op->imm * 4 : 0), got;
+            FPU();
+            for (unsigned i = 0; i < op->imm; i++) {
+                READ(got, at + i * 4, 4, uint32_t);
+                c->fpu.s[op->d + i] = got;
+            }
+            if (op->a & 1)
+                r[op->n] = op->a & 2 ? at : at + op->imm * 4;
+            DONE;
+        }
+        case OP_VSTM: {
+            uint32_t at = r[op->n] - (op->a & 2 ? op->imm * 4 : 0);
+            FPU();
+            for (unsigned i = 0; i < op->imm; i++)
+                WRITE(at + i * 4, c->fpu.s[op->d + i], 4);
+            if (op->a & 1)
+                r[op->n] = op->a & 2 ? at : at + op->imm * 4;
+            DONE;
+        }
+        case OP_VPUT: FPU(); c->fpu.s[op->n] = r[op->d]; NEXT;
+        case OP_VGET: FPU(); r[op->d] = c->fpu.s[op->n]; NEXT;
+        case OP_VPUT2:
+            FPU();
+            c->fpu.s[op->n] = r[op->d];
+            c->fpu.s[op->n + 1] = r[op->m];
+            NEXT;
+        case OP_VGET2:
+            FPU();
+            r[op->d] = c->fpu.s[op->n];
+            r[op->m] = c->fpu.s[op->n + 1];
+            NEXT;
+        case OP_VMSR: FPU(); c->fpu.scr = r[op->d] & FPSCR_BITS; NEXT;
+        case OP_VMRS:
+            FPU();
+            if (op->d != 15) {
+                r[op->d] = c->fpu.scr;
+                NEXT;
+            }
+            n = c->fpu.scr;
+            z = ~c->fpu.scr & 1u << 30;
+            cy = c->fpu.scr >> 29 & 1;
+            v = c->fpu.scr << 3;
+            NEXT;
+        case OP_NOCP: raise_fault(c, USAGEFAULT, CFSR_NOCP); goto fault;
+        case OP_SVC: c->fault = SVCALL; goto out;     /* a HardFault where masked */
         default:
             raise_fault(c, USAGEFAULT, CFSR_UNDEF);
             goto fault;
@@ -1345,6 +1479,7 @@ void cpu_reset(struct cpu *c)
     c->vtor = m->vtor;
     c->primask = 1;
     c->ccr = 0x200;
+    c->fpccr = ASPEN | LSPEN;
     c->enabled[0] = 1u << NMI | 1u << HARDFAULT | 1u << SVCALL | 1u << DEBUGMON |
                     1u << PENDSV | 1u << SYSTICK;
     c->recheck = true;
