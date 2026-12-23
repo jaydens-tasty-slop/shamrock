@@ -82,7 +82,7 @@ def add(args: argparse.Namespace) -> None:
         quick = folder / package.name.replace(".tar.xz", "-quick.tar.xz")
         build["files"][player(m)] = {
             "url": f"builds/{version}/{quick.name}",
-            "size": slim(package, quick),
+            "size": slim(package, quick, all_fonts=args.dev),
             "full": {"url": f"builds/{version}/{package.name}",
                      "size": package.stat().st_size},
         }

@@ -511,7 +511,7 @@ function renderPicker() {
         src.className = 'src'; src.href = b.source; src.textContent = 'Source'; src.target = '_blank'; src.rel = 'noopener';
         li.append(src);
       }
-      if (f.full) li.append(buildLink(b, id, true, 'With everything', `All fonts and game music · ${MB(f.full.size)} MB`));
+      if (f.full) li.append(buildLink(b, id, true, 'With everything', `${kind === 'dev' ? 'Game music too' : 'All fonts and game music'} · ${MB(f.full.size)} MB`));
       return li;
     }));
     if (!rows.length) {
