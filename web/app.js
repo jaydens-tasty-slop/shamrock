@@ -349,7 +349,7 @@ async function start() {
   unlockAudio();
   if (paused) { setPaused(false); return; }
   if (emu) return;
-  if (outdated()) { location.reload(); return; }
+  if (outdated()) { sessionStorage.setItem(UPDATED, '1'); location.reload(); return; }
   const job = current;                  // another build may be picked meanwhile
   starting = true;
   const live = () => job === current;
@@ -430,6 +430,8 @@ function ready() {
 
 // The build of the last visit, for a start from the Home Screen
 const LAST = 'shamrock-last';
+// Set when Start had to load a new version of the page first
+const UPDATED = 'shamrock-updated';
 
 const linkTo = (build, playerId, full) => {
   const q = new URLSearchParams({ build: build.id, player: playerId });
@@ -591,4 +593,6 @@ const missing = params.get('build') && !wanted && !fromLast;
 choose({ playerId, build: missing ? undefined : build, full: params.has('full') }, { push: false });
 if (listError) overlay('No list of builds', listError, { error: true });
 else if (missing) overlay('That build is gone', 'Only the newest dev builds are kept. Tap to pick another.', { error: true });
+else if (sessionStorage.getItem(UPDATED)) overlay('Updated. Tap again to start', $('start-sub').textContent);
+sessionStorage.removeItem(UPDATED);
 requestAnimationFrame(loop);

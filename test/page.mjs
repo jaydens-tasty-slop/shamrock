@@ -204,6 +204,18 @@ try {
     await until(`navigator.serviceWorker.controller?.state==='activated'`, 'its worker');
     check('the next visit has it', await js(`fetch('style.css').then(r=>r.text()).then(t=>t.includes('/* new */'))`) && await names() === 'shell-second', await names());
     check('still isolated', await js('crossOriginIsolated'));
+
+    // and late for sure: another tab's request keeps the old worker busy
+    browser.serve['/version.js'] = browser.serve['/version.js'].replace('second', 'third');
+    await update(); await sleep(1500);
+    browser.held = '/held';
+    const { targetId } = await cdp('Target.createTarget', { url: browser.base + 'held' }); await sleep(300);
+    await go('?player=yp4');
+    check('the page goes on with the old version', (await names()).includes('shell-second'), await names());
+    browser.release(); await until(`caches.keys().then(k=>!k.includes('shell-second'))`, 'the change', 45); await sleep(300);
+    await cdp('Target.closeTarget', { targetId });
+    await tap('#start'); await until(`document.getElementById('start-title').textContent.startsWith('Updated. Tap again')`, 'the word of it');
+    check('Start loads the page again and says so', (await text('start-sub')).length > 0 && await js('crossOriginIsolated')); await shot('updated');
     errors.length = 0;
   }
   if (PART === 'wide') {
