@@ -56,6 +56,8 @@ struct cpu {
     bool asleep, exclusive;
     unsigned fault;                 /* exception the instruction raised */
     uint32_t exc_return;            /* taken when not 0 */
+    bool called;                    /* cpu_interrupt()'s call waits: */
+    uint32_t call[3];               /* the function, r0, r1 */
     uint32_t pending[EXCEPTIONS / 32], enabled[EXCEPTIONS / 32],
              active[EXCEPTIONS / 32], level[EXCEPTIONS / 32];
     uint8_t priority[EXCEPTIONS];
@@ -369,6 +371,19 @@ static void take(struct cpu *c, unsigned e)
         c->fault = 0;
         lock_up(c, "bad vector");
     }
+}
+
+/* cpu_interrupt()'s call, once an interrupt of any priority could come. */
+static void take_call(struct cpu *c)
+{
+    c->asleep = false;
+    if (current_priority(c) != FREE)
+        return;
+    c->called = false;
+    take(c, DEBUGMON);                      /* no player uses it */
+    c->pc = c->call[0] & ~1u;
+    c->r[0] = c->call[1];
+    c->r[1] = c->call[2];
 }
 
 static void return_from_exception(struct cpu *c, uint32_t how)
@@ -1342,6 +1357,10 @@ static void run_slice(struct cpu *c)
         case OP_NOCP: raise_fault(c, USAGEFAULT, CFSR_NOCP); goto fault;
         case OP_SVC: c->fault = SVCALL; goto out;     /* a HardFault where masked */
         default:
+            if (c->m->trap && c->m->trap(c->m, PC_OF(op), r)) {
+                target = r[14];
+                goto indirect;
+            }
             raise_fault(c, USAGEFAULT, CFSR_UNDEF);
             goto fault;
         }
@@ -1461,6 +1480,11 @@ void cpu_run(struct cpu *c, uint64_t until)
                     break;
             }
         }
+        if (c->called) {
+            take_call(c);
+            if (m->stop)
+                break;
+        }
         wake_time(c, until);
         if (c->asleep) {
             if (c->time > at) {
@@ -1563,6 +1587,14 @@ void cpu_reset(struct cpu *c)
     c->recheck = true;
     m->irq_changed = true;
     set_clock(c);
+}
+
+void cpu_interrupt(struct cpu *c, uint32_t function, uint32_t r0, uint32_t r1)
+{
+    c->called = true;
+    c->call[0] = function;
+    c->call[1] = r0;
+    c->call[2] = r1;
 }
 
 uint64_t cpu_instructions(const struct cpu *c) { return c->instructions; }

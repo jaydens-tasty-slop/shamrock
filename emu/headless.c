@@ -30,6 +30,10 @@ static void usage(void)
         "  fb FILE           the panel as a PPM; answers the backlight, 0-100\n"
         "  peek ADDR LEN FILE   guest RAM; poke ADDR FILE\n"
         "  wav FILE | wav -  record the sound; stop\n"
+        "  trap ADDR FILE    the guest function there no longer runs: the text it is\n"
+        "                    given (r0, r1 bytes) goes to the end of FILE\n"
+        "  trap ADDR =VALUE  or it only answers VALUE\n"
+        "  call ADDR R0 R1   an interrupt that calls the guest function there\n"
         "  card FILE         the card's image as it is now\n"
         "  regs, stats, quit\n");
     exit(2);
@@ -80,6 +84,50 @@ static void on_log(void *ctx, const char *text)
 {
     (void)ctx;
     fprintf(stderr, "[%.3f] %s\n", s.m->now / 1e9, text);
+}
+
+static struct trap {
+    uint32_t addr, value;
+    FILE *text;
+} traps[8];
+
+static bool on_trap(struct machine *m, uint32_t addr, uint32_t *r)
+{
+    for (struct trap *t = traps; t < traps + sizeof traps / sizeof *traps; t++) {
+        if (t->addr != addr)
+            continue;
+        uint8_t *p = t->text ? guest_ptr(m, r[0], r[1]) : NULL;
+        if (p) {
+            fwrite(p, 1, r[1], t->text);
+            fflush(t->text);
+        }
+        r[0] = t->value;
+        return true;
+    }
+    return false;
+}
+
+static const char *set_trap(uint32_t addr, const char *does)
+{
+    static const uint8_t breakpoint[2] = { 0xab, 0xbe };
+    struct trap *t = traps;
+    addr &= ~1u;
+    while (t < traps + sizeof traps / sizeof *traps && t->addr && t->addr != addr)
+        t++;
+    if (t == traps + sizeof traps / sizeof *traps)
+        return "too many traps";
+    uint8_t *p = guest_ptr(s.m, addr, sizeof breakpoint);
+    if (!p)
+        return "not in RAM or flash";
+    FILE *text = *does == '=' ? NULL : fopen(does, "ab");
+    if (*does != '=' && !text)
+        return CANT_WRITE;
+    if (t->text)
+        fclose(t->text);
+    *t = (struct trap){ addr, *does == '=' ? strtoul(does + 1, NULL, 0) : 0, text };
+    memcpy(p, breakpoint, sizeof breakpoint);
+    guest_wrote(s.m, addr, sizeof breakpoint);
+    return NULL;
 }
 
 static uint8_t *read_file(const char *name, size_t *n)
@@ -196,6 +244,15 @@ static const char *command(char *line)
             wav_rate = 44100;
             fseek(wav, 44, SEEK_SET);
         }
+        puts("ok");
+    } else if (!strcmp(word[0], "trap") && n == 3) {
+        const char *e = set_trap(strtoul(word[1], NULL, 0), word[2]);
+        if (e)
+            return e;
+        puts("ok");
+    } else if (!strcmp(word[0], "call") && n == 4) {
+        cpu_interrupt(s.cpu, strtoul(word[1], NULL, 0), strtoul(word[2], NULL, 0),
+                      strtoul(word[3], NULL, 0));
         puts("ok");
     } else if (!strcmp(word[0], "card") && n == 2) {
         const char *e = write_card(word[1]);
@@ -316,6 +373,7 @@ int main(int argc, char **argv)
     }
     s.m->audio = on_audio;
     s.m->log = on_log;
+    s.m->trap = on_trap;
     puts("ok ready");
     fflush(stdout);
     while (fgets(line, sizeof line, stdin) && strncmp(line, "quit", 4)) {

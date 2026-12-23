@@ -58,6 +58,10 @@ struct machine {
     void (*written)(void *core, uint32_t addr, uint32_t n);
     void *core;
 
+    /* An undefined instruction was reached: true if that did what the
+     * function there does (r: the registers), and it returns. NULL: a fault. */
+    bool (*trap)(struct machine *, uint32_t addr, uint32_t *r);
+
     /* outputs */
     struct panel *panel;
     struct sdcard *card;
