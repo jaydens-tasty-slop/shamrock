@@ -11,10 +11,11 @@ Works, checked in Chromium on a PC:
 - A release package boots to the menu, with the card files it came with.
 - Keys, the screen and its brightness, sleep and power-off.
 - The files the player writes to its card.
-- Playing MP3 and FLAC files.
+- Playing WAV, FLAC, MP3, Vorbis, AAC and Opus: what comes out matches ffmpeg's
+  decode of the same file (`test/sound.py`).
 
-Not tested yet: any iPhone, Safari or Firefox, and whether the sound is exactly
-the real player's.
+Not tested yet: any iPhone, Safari or Firefox, and the sound against a recording
+of a real player.
 
 Not there: the radio, the microphone (it records silence), Bluetooth and USB.
 Speeds are roughly the player's, not exact, so don't use it to measure how fast
@@ -37,6 +38,7 @@ own open drivers use.
 
     test/cpu_vs_qemu.py             # the CPU against QEMU's, instruction by instruction
     node test/card.mjs PACKAGE      # the card's saved changes
+    test/sound.py yp3 PACKAGE       # decoded sound against ffmpeg's (numpy)
     node test/boot.mjs yp3          # a real build in the page (Chromium)
     node test/page.mjs              # the page itself
 
