@@ -39,8 +39,8 @@ own open drivers use.
     test/cpu_vs_qemu.py             # the CPU against QEMU's, instruction by instruction
     node test/card.mjs PACKAGE      # the card's saved changes
     test/sound.py yp3 PACKAGE       # decoded sound against ffmpeg's (numpy)
-    node test/boot.mjs yp3          # a real build in the page (Chromium)
-    node test/page.mjs              # the page itself
+    node test/real.mjs              # the page with a real build (Chromium)
+    node test/page.mjs              # the page alone, with a stand-in emulator
 
 `cpu_vs_qemu.py` needs `make build/cputest`, qemu-system-arm and arm-none-eabi-gcc.
 

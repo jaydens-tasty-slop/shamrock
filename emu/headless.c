@@ -2,10 +2,13 @@
 /* Shamrock without a window: commands on stdin, one line of answer each on
  * stdout ("ok ..." or "error ..."). Guest time only passes in `run`, so a
  * script always gives the same result. See usage(). */
+#define _GNU_SOURCE
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include "panel.h"
 #include "session.h"
 
@@ -16,9 +19,10 @@ static uint32_t wav_frames, wav_rate;
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: shamrock PLAYER PACKAGE.tar.xz [card=MIB] [time=EPOCH]\n"
-        "                [add=/CARD/PATH=FILE]...\n"
-        "       shamrock PLAYER flash=FLASH.bin [cardimg=CARD.img] [time=EPOCH]\n"
+        "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
+        "                [card=CARD.img] [mib=1024] [time=EPOCH] [add=/CARD/PATH=FILE]...\n"
+        "A package gives the flash and the card; flash= and card= take their place.\n"
+        "time: the player's clock at the start, seconds since 1970, local.\n"
         "commands on stdin:\n"
         "  run MS            let guest time pass; answers the time and the state\n"
         "  key NAME down|up  up down left right select power volup voldown ...\n"
@@ -106,6 +110,23 @@ static const char *fb(const char *name)
     return NULL;
 }
 
+/* The card as a sparse file: only the pieces that hold something. */
+static const char *write_card(const char *name)
+{
+    struct sdcard *c = s.m->card;
+    FILE *f = c ? fopen(name, "wb") : NULL;
+    if (!f)
+        return c ? "can't write the file" : "no card";
+    for (uint32_t i = 0; i < c->blocks / (SD_CHUNK / SD_BLOCK); i++)
+        if (c->chunks[i]) {
+            fseeko(f, (off_t)i * SD_CHUNK, SEEK_SET);
+            fwrite(c->chunks[i], 1, SD_CHUNK, f);
+        }
+    fflush(f);
+    bool ok = !ferror(f) && !ftruncate(fileno(f), (off_t)c->blocks * SD_BLOCK);
+    return fclose(f) || !ok ? "can't write the file" : NULL;
+}
+
 static const char *command(char *line)
 {
     char *word[6] = { 0 };
@@ -152,13 +173,9 @@ static const char *command(char *line)
         }
         puts("ok");
     } else if (!strcmp(word[0], "card") && n == 2) {
-        static uint8_t b[SD_BLOCK];
-        FILE *f = fopen(word[1], "wb");
-        if (!f || !s.m->card)
-            return f ? "no card" : "can't write the file";
-        for (uint32_t i = 0; sdcard_read(s.m->card, i, b); i++)
-            fwrite(b, 1, sizeof b, f);
-        fclose(f);
+        const char *e = write_card(word[1]);
+        if (e)
+            return e;
         puts("ok");
     } else if (!strcmp(word[0], "regs")) {
         uint32_t r[17];
@@ -177,65 +194,94 @@ static const char *command(char *line)
     return NULL;
 }
 
+static struct sdcard *read_card(const char *name)
+{
+    static uint8_t b[SD_CHUNK];
+    int f = open(name, O_RDONLY);
+    off_t size = f < 0 ? -1 : lseek(f, 0, SEEK_END), at = 0;
+    if (size < 0) {
+        fprintf(stderr, "can't read %s\n", name);
+        exit(1);
+    }
+    struct sdcard *c = sdcard_new(size);
+    while ((at = lseek(f, at, SEEK_DATA)) >= 0) {
+        at -= at % SD_CHUNK;
+        ssize_t n = pread(f, b, sizeof b, at);
+        for (ssize_t i = 0; i + SD_BLOCK <= n; i += SD_BLOCK)
+            sdcard_write(c, (at + i) / SD_BLOCK, b + i);
+        at += SD_CHUNK;
+    }
+    close(f);
+    return c;
+}
+
+/* The value of the last argument KEY=VALUE, or NULL. */
+static const char *option(int argc, char **argv, const char *key)
+{
+    size_t n = strlen(key);
+    for (int i = argc - 1; i > 1; i--)
+        if (!strncmp(argv[i], key, n) && argv[i][n] == '=')
+            return argv[i] + n + 1;
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     struct package p = { 0 };
-    const char *error = NULL, *cardimg = NULL;
-    unsigned card_mib = 1024;
-    bool adding = false;
-    time_t clock_now = time(NULL);
-    struct tm local = *localtime(&clock_now);
-    int64_t epoch = clock_now + local.tm_gmtoff;
     static char line[1024];
+    time_t clock_now = time(NULL);
+    int64_t epoch = clock_now + localtime(&clock_now)->tm_gmtoff;
+    const char *error = NULL, *package, *flash, *card, *value;
+    unsigned mib = 1024;
+    uint8_t *d;
     size_t n;
 
-    if (argc < 3)
-        usage();
-    for (int i = 3; i < argc; i++) {
-        if (!strncmp(argv[i], "card=", 5))
-            card_mib = atoi(argv[i] + 5);
-        else if (!strncmp(argv[i], "cardimg=", 8))
-            cardimg = argv[i] + 8;
-        else if (!strncmp(argv[i], "add=", 4) && strchr(argv[i] + 4, '='))
-            adding = true;
-        else if (!strncmp(argv[i], "time=", 5))
-            epoch = atoll(argv[i] + 5);
-        else
+    for (int i = 2; i < argc; i++) {
+        static const char *const known[] = { "package=", "flash=", "card=", "mib=",
+                                             "time=", "add=/" };
+        bool found = false;
+        for (size_t k = 0; k < sizeof known / sizeof *known; k++)
+            found |= !strncmp(argv[i], known[k], strlen(known[k]));
+        if (!found)
             usage();
     }
-    if (!strncmp(argv[2], "flash=", 6)) {
-        uint8_t *d = read_file(argv[2] + 6, &n);
-        p.flash_size = session_flash_size;
-        p.flash = malloc(p.flash_size);
-        memset(p.flash, 0xff, p.flash_size);
-        memcpy(p.flash, d, n < p.flash_size ? n : p.flash_size);
-        free(d);
-        if (cardimg) {
-            d = read_file(cardimg, &n);
-            static const uint8_t zero[SD_BLOCK];
-            p.card = sdcard_new(n);
-            for (uint32_t i = 0; i < p.card->blocks; i++)
-                if (memcmp(d + (size_t)i * SD_BLOCK, zero, SD_BLOCK))
-                    sdcard_write(p.card, i, d + (size_t)i * SD_BLOCK);
-            free(d);
-        }
-    } else {
-        uint8_t *d = read_file(argv[2], &n);
-        struct package_reader *r = package_begin(session_flash_size,
-                                                 (uint64_t)card_mib << 20);
+    package = option(argc, argv, "package");
+    flash = option(argc, argv, "flash");
+    card = option(argc, argv, "card");
+    if (argc < 3 || (!package && !flash))
+        usage();
+    if ((value = option(argc, argv, "mib")))
+        mib = atoi(value);
+    if ((value = option(argc, argv, "time")))
+        epoch = atoll(value);
+    if (package) {
+        struct package_reader *r = package_begin(session_flash_size, (uint64_t)mib << 20);
+        d = read_file(package, &n);
         package_feed(r, d, n);
         free(d);
-        for (int i = 3; adding && i < argc; i++) {
-            char *path = argv[i] + 4, *file;
-            if (strncmp(argv[i], "add=", 4))
+        for (int i = 2; i < argc; i++) {
+            char *path = argv[i] + 4, *file = strchr(path, '=');
+            if (strncmp(argv[i], "add=", 4) || !file)
                 continue;
-            file = strchr(path, '=');
             *file++ = 0;
             d = read_file(file, &n);
             package_add(r, path, d, n);
             free(d);
         }
         error = package_end(r, &p);
+    } else {
+        p.flash_size = session_flash_size;
+        p.flash = malloc(p.flash_size);
+    }
+    if (!error && flash) {
+        d = read_file(flash, &n);
+        memset(p.flash, 0xff, p.flash_size);
+        memcpy(p.flash, d, n < p.flash_size ? n : p.flash_size);
+        free(d);
+    }
+    if (!error && card) {
+        sdcard_free(p.card);
+        p.card = read_card(card);
     }
     if (!error)
         error = session_start(&s, argv[1], &p, epoch);

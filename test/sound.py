@@ -57,7 +57,7 @@ def play(player: str, package: str, file: Path, out: Path) -> str:
     lines = ["run 7000", *press("up", "left"), *press("select"), f"wav {out}",
              *press("select"), f"run {(SECONDS + 4) * 1000}", "wav -", "stats",
              f"fb {out.with_suffix('.ppm')}"]
-    r = subprocess.run([ROOT / "build/shamrock", player, package,
+    r = subprocess.run([ROOT / "build/shamrock", player, f"package={package}",
                         f"add=/{file.name}={file}", f"add=/.rockbox/fixed.cfg={settings}"],
                        input="\n".join(lines) + "\n", capture_output=True, text=True)
     return next((x for x in r.stdout.splitlines() if "instructions" in x), r.stdout + r.stderr)

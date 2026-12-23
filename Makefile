@@ -1,9 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# make: the headless program, build/shamrock. make # the CPU core alone, for test/cpu_vs_qemu.py
-build/cputest: test/cputest.c build/cpu.o build/decode.o
-	$(CC) $(CFLAGS) $(DEFS) -o $@ $^
-
-wasm: web/emu/shamrock.wasm,
+# make: the headless program, build/shamrock. make wasm: web/emu/shamrock.wasm,
 # with emcc on the PATH or in a container (EMCC_RUN).
 CORE = session cpu decode machine panel sdcard sl6801 yp3 package fat32 bench \
        xz/xz_crc32 xz/xz_crc64 xz/xz_dec_lzma2 xz/xz_dec_stream
@@ -18,6 +14,10 @@ build/shamrock: $(CORE:%=build/%.o) build/headless.o
 build/%.o: emu/%.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(DEFS) -c -o $@ $<
+
+# the CPU core alone, for test/cpu_vs_qemu.py
+build/cputest: test/cputest.c build/cpu.o build/decode.o
+	$(CC) $(CFLAGS) $(DEFS) -o $@ $^
 
 wasm: web/emu/shamrock.wasm
 web/emu/shamrock.wasm: $(CORE:%=emu/%.c) emu/web.c $(HEADERS)
