@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The builds the web page offers: web/builds.json and the packages under
+web/builds/ (docs/interface.md).
+
+    tools/builds.py add PACKAGE.tar.xz... [--dev --source ARCHIVE] [--title T]
+    tools/builds.py list
+
+Packages of one version (their MANIFEST's) are one build. A dev build needs
+the archive of the exact source it was built from, which is published beside
+it. Only the newest DEV_KEEP dev builds stay."""
+
+import argparse
+import datetime
+import json
+import shutil
+import tarfile
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+LIST = WEB / "builds.json"
+DEV_KEEP = 10
+RELEASES = "https://github.com/jaydens-tasty-slop/rockbox/releases/tag/"
+
+
+def manifest(package: Path) -> dict[str, str]:
+    with tarfile.open(package) as t:
+        first = t.next()
+        if first is None or first.name.removeprefix("./") != "MANIFEST":
+            raise SystemExit(f"{package}: not a Rockbox package (no MANIFEST first)")
+        f = t.extractfile(first)
+        assert f
+        lines = f.read().decode().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def load() -> list[dict]:
+    return json.loads(LIST.read_text())["builds"] if LIST.exists() else []
+
+
+def save(builds: list[dict]) -> None:
+    dev = [b for b in builds if b["kind"] == "dev"][DEV_KEEP:]
+    builds = [b for b in builds if b not in dev]
+    LIST.write_text(json.dumps({"builds": builds}, indent=1) + "\n")
+    for b in dev:
+        shutil.rmtree(WEB / "builds" / b["id"])
+        print(f"removed {b['id']}")
+
+
+def add(args: argparse.Namespace) -> None:
+    if args.dev and not args.source:
+        raise SystemExit("a dev build needs --source, the archive of its exact source")
+    builds = load()
+    for package in args.packages:
+        m = manifest(package)
+        version, target = m["version"], m["target"]
+        kind = "dev" if args.dev else "release"
+        folder = WEB / "builds" / version
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(package, folder / package.name)
+        source = RELEASES + version
+        if args.dev:
+            shutil.copyfile(args.source, folder / args.source.name)
+            source = f"builds/{version}/{args.source.name}"
+        build = next((b for b in builds if b["id"] == version), None)
+        if build is None:
+            day = version.rsplit("-", 1)[-1]
+            date = datetime.datetime.strptime(day, "%y%m%d").date().isoformat()
+            build = {"id": version, "title": args.title or f"Rockbox {version.split('-')[0]}",
+                     "date": date, "kind": kind, "source": source, "files": {}}
+            builds.append(build)
+        build["files"][target] = {"url": f"builds/{version}/{package.name}",
+                                  "size": package.stat().st_size}
+        print(f"{kind} {version}: {target}")
+    builds.sort(key=lambda b: b["date"], reverse=True)
+    save(builds)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(required=True)
+    a = sub.add_parser("add")
+    a.add_argument("packages", nargs="+", type=Path)
+    a.add_argument("--dev", action="store_true")
+    a.add_argument("--source", type=Path)
+    a.add_argument("--title")
+    a.set_defaults(run=add)
+    sub.add_parser("list").set_defaults(run=lambda _: [print(b["kind"], b["id"], *b["files"])
+                                                       for b in load()])
+    args = p.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

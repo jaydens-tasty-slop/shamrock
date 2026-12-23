@@ -22,6 +22,7 @@ struct machine {
     uint32_t entry, sp, lr, vtor, cpuid;
     unsigned irqs;
     uint32_t systick_ref_hz;        /* the external SysTick clock */
+    uint32_t io_base, io_size, io2_base, io2_size;  /* what io_read answers */
 
     /* set by the core: guest time now (ns), and an interrupt line's level */
     uint64_t now;
@@ -31,6 +32,7 @@ struct machine {
     /* set by the hardware */
     uint32_t cpu_hz;                /* follows the clock registers */
     uint32_t flash_fetch_ns;        /* one uncached 32-bit flash fetch */
+    bool clock_changed;             /* either of those did */
     uint64_t next_event;            /* when to call run_events */
     enum stop_reason stop;
 
@@ -39,6 +41,10 @@ struct machine {
     void (*run_events)(struct machine *);
     void (*key)(struct machine *, const char *name, bool down);
     void (*touch)(struct machine *, int id, int x, int y, bool down);
+
+    /* the core's: guest memory was written behind its back (guest_wrote) */
+    void (*written)(void *core, uint32_t addr, uint32_t n);
+    void *core;
 
     /* outputs */
     struct panel *panel;
@@ -68,6 +74,12 @@ static inline uint8_t *guest_ptr(struct machine *m, uint32_t addr, uint32_t n)
         n <= m->flash_size - (addr - m->flash_base))
         return m->flash + (addr - m->flash_base);
     return NULL;
+}
+
+static inline void guest_wrote(struct machine *m, uint32_t addr, uint32_t n)
+{
+    if (m->written)
+        m->written(m->core, addr, n);
 }
 
 void machine_log(struct machine *m, const char *fmt, ...)

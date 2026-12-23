@@ -69,6 +69,7 @@ static void clocks(struct sl6801 *s)
      * address + 32 data and the gaps with single ones */
     uint32_t clocks = (s->nor[0x20 / 4] & 0xff) == 0xeb ? 28 : 72;
     s->m.flash_fetch_ns = clocks * 1000u / (nor_hz / 1000000u);
+    s->m.clock_changed = true;
 }
 
 /* ---- general DMA (0x40001000) ---- */
@@ -119,8 +120,10 @@ static void dma_start(struct sl6801 *s, unsigned ch)
 
     if (control & DMA_MEM2MEM) {
         uint8_t *from = guest_ptr(m, src, n), *to = guest_ptr(m, dst, n);
-        if (from && to)
+        if (from && to) {
             memmove(to, from, n);
+            guest_wrote(m, dst, n);
+        }
         dma_done(s, ch);
     } else if (dst == DAC_FIFO) {
         const uint8_t *p = guest_ptr(m, src, n);
@@ -133,8 +136,10 @@ static void dma_start(struct sl6801 *s, unsigned ch)
         schedule(s, EV_DAC, s->dac_end);
     } else if (dst != LCD_FIFO && control & DMA_DST_MEM) {
         uint8_t *to = guest_ptr(m, dst, n);         /* recording: silence */
-        if (to)
+        if (to) {
             memset(to, 0, n);
+            guest_wrote(m, dst, n);
+        }
         schedule(s, EV_ADC, m->now + n / 4 * 1000000000ull / sample_rate(s));
     }
     /* the LCD's channel waits for its controller */
@@ -260,8 +265,11 @@ static void sd_dma(struct sl6801 *s)
                 break;
             s->sd_lba++;
         }
+        if (!write)
+            guest_wrote(&s->m, d[2], d[1]);
         d[0] &= 0x7fffffffu;
         memcpy(dp, d, 4);
+        guest_wrote(&s->m, desc, 4);
         if (d[3] == desc)
             break;
         desc = d[3];
@@ -635,6 +643,10 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->cpuid = 0x410fc241u;
     m->irqs = 128;
     m->systick_ref_hz = 1000000;
+    m->io_base = IO_BASE;
+    m->io_size = IO_SIZE;
+    m->io2_base = NOR_BASE;
+    m->io2_size = NOR_SIZE;
     m->io_read = io_read;
     m->io_write = io_write;
     m->run_events = run_events;
