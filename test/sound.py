@@ -49,8 +49,8 @@ def read(path: Path) -> np.ndarray:
         return np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768
 
 
-def press(*keys: str) -> list[str]:
-    return [f"key {k} down" for k in keys] + ["run 80"] + [f"key {k} up" for k in keys] + [
+def press(*keys: str, ms: int = 80) -> list[str]:
+    return [f"key {k} down" for k in keys] + [f"run {ms}"] + [f"key {k} up" for k in keys] + [
         "run 700"]
 
 
@@ -63,7 +63,7 @@ def tap(x: int, y: int) -> list[str]:
 FILES = {"yp3": (["run 7000", *press("up", "left"), *press("select")], press("select")),
          "yp3-t28m": (["run 18000", *tap(90, 36), "run 3000", *tap(120, 75)], tap(120, 75)),
          "yp4": (["run 8000", *press("select")], press("select")),
-         "m7": (["run 8000", *press("select")], press("select")),
+         "m7": (["run 8000", *press("select", ms=120)], press("select", ms=120)),
          "ts17": (["run 7000", *press("power"), *press("select")], press("select")),
          "ts28": (["run 8000", *tap(90, 36), "run 1500", *tap(120, 75)], tap(120, 75))}
 

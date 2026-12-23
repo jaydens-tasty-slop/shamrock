@@ -4,10 +4,11 @@ An emulator for cheap MP3 players that boots real, unmodified Rockbox firmware
 images in the browser. You see the player's screen, press its keys and hear its
 sound. A headless program does the same for tests.
 
-**Early test.** The YP3 runs, and from dev builds the TS17, the YP3-T28M and the TS28:
-the last two's menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
+**Early test.** The YP3 runs, and from dev builds the TS17, the YP4, the M7, the YP3-T28M and the
+TS28: the last two's menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
 Opus stutter in the YP3-T28M's first dev build, as they did on the player; that is
-fixed in Rockbox since.
+fixed in Rockbox since. Rockbox has no key yet that switches the YP4 or the M7 off; the
+idle timer does.
 
 Works on the YP3, checked in Chromium on a PC:
 
@@ -28,7 +29,9 @@ large RAM runs faster than on the player. On the YP3-T28M, eleven functions that
 time they take on a YP3-T28M (`test/flashtime.c`); reading data from flash is
 charged 6% too much. The card, the display and code in RAM with other memory
 traffic haven't been compared, and one build that stuttered with MP3 on a player
-plays it cleanly here.
+plays it cleanly here. On the YP4 and the M7 a frame takes the
+time it does on the players, code in flash runs within 1% of a YP4's speed and reading
+data from flash takes 4% longer than on an M7; the card is timed as the YP3's.
 
 It contains no manufacturer's firmware and no boot ROM. It starts the Rockbox
 image the way the boot loader would, and models only the hardware Rockbox's
@@ -63,7 +66,8 @@ own open drivers use.
 ## Layout
 
 - `emu/`: the emulator, in C. `cpu.c`, `decode.c`, `fpu.c`: the processor. `sl6801.c`: the
-  chip of the YP3 and the YP3-T28M. `yp3.c`, `yp3t28m.c`: their boards. `lark.c`: the
+  chip of the YP3 and the YP3-T28M, and its sibling in the YP4 and the M7, the SL6806.
+  `yp3.c`, `yp3t28m.c`, `yp4.c`, `m7.c`: their boards. `lark.c`: the
   chip of the TS17 and the TS28. `tengsen.c`: their boards. `machine.h` is what lies between them.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.

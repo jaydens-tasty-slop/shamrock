@@ -70,7 +70,7 @@ static void key(struct sl6801 *s, const char *name, bool down)
 static const struct sl6801_board m7 = {
     .sl6806 = true,
     .width = 128, .height = 160,
-    .lcd_byte_ns = 90, .lcd_div = 8,    /* measured: a frame in 3.7 ms */
+    .lcd_byte_ns = 83, .lcd_div = 8,    /* measured: a frame in 3.7 ms */
     .firm = 0xc000,
     .sp = 0x0083a208u,                  /* measured */
     .card_supply = CARD_SUPPLY,

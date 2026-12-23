@@ -126,7 +126,7 @@ function released(what) {
   const p = presses.get(what);
   if (!p) return;
   const end = () => { presses.delete(what); p.letGo(); };
-  const left = p.since + SHORTEST_PRESS - performance.now();
+  const left = p.since + (PLAYERS[current.playerId].shortestPress ?? SHORTEST_PRESS) - performance.now();
   if (left > 0) p.timer = setTimeout(end, left); else end();
 }
 function keyDown(name) {

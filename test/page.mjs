@@ -27,7 +27,7 @@ try {
 
   // 844 is the whole screen; about 664 is left inside Safari's bars.
   for (const h of [844, 664])
-    for (const p of ['yp3', 'yp3-t28m', 'ts17', 'ts28']) {
+    for (const p of ['yp3', 'yp3-t28m', 'yp4', 'm7', 'ts17', 'ts28']) {
       await size(390, h, 3, true); await go('?fake&player=' + p);
       const g = await geometry();
       check(`${p} at 390x${h}: whole scale ${g.scale}, fits, no scroll, thumb-sized keys`,
@@ -106,7 +106,7 @@ try {
   if (PART === 'wide') {
   await size(844, 390, 3, true); await go('?fake&player=yp3'); await sleep(200); let g = await geometry();
   check('phone on its side fits', Math.abs(g.scale - Math.round(g.scale)) < .001 && !g.scroll && g.bottom >= 0, g); await tap('#start'); await sleep(700); await shot('landscape');
-  for (const p of ['yp3', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p); }
+  for (const p of ['yp3', 'yp4', 'm7', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p); }
   }
   check('no errors in the console', !errors.length, errors);
 } catch (e) { browser.failed++; console.log('FAIL', e, errors); }
