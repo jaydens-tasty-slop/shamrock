@@ -2,7 +2,7 @@
 # make: the headless program, build/shamrock. make window: the same with a
 # window (SDL2), build/shamrock-window. make wasm: web/emu/shamrock.wasm,
 # with emcc on the PATH or in a container (EMCC_RUN).
-CORE = session cpu decode fpu machine panel sdcard sl6801 yp3 yp3t28m cst726 yp4 m7 lark tengsen ft5x06 package fat32 bench \
+CORE = session cpu decode fpu machine panel sdcard musb sl6801 yp3 yp3t28m cst726 yp4 m7 lark tengsen ft5x06 package fat32 bench \
        xz/xz_crc32 xz/xz_crc64 xz/xz_dec_lzma2 xz/xz_dec_stream
 CFLAGS = -std=gnu11 -O2 -g -Wall -Wextra -ffp-contract=off
 DEFS = -DXZ_USE_CRC64 -Iemu -Iemu/xz
@@ -10,7 +10,7 @@ HEADERS = $(wildcard emu/*.h emu/xz/*.h)
 EMSDK = docker.io/emscripten/emsdk:4.0.10
 EMCC_RUN ?= podman run --rm -v $(CURDIR):/src -w /src $(EMSDK)
 
-PROGRAM = $(CORE:%=build/%.o) build/gdb.o build/headless.o
+PROGRAM = $(CORE:%=build/%.o) build/gdb.o build/usbhost.o build/usbip.o build/headless.o
 build/shamrock: $(PROGRAM) build/no_window.o
 	$(CC) -o $@ $^ -lm
 window: build/shamrock-window

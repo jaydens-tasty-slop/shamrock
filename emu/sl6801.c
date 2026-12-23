@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "musb.h"
 #include "panel.h"
 #include "sdcard.h"
 #include "sl6801.h"
@@ -16,6 +17,7 @@
 #define FLASH_BASE  0x00c00000u
 #define IO_BASE     0x40000000u
 #define IO_SIZE     0x00100000u
+#define USB_BASE    0x40040000u
 #define NOR_BASE    0x30000000u
 #define NOR_SIZE    0x800u
 
@@ -23,7 +25,7 @@
 #define MS 1000000ull
 
 enum { EV_LCD, EV_DAC, EV_ADC, EV_PMU, EV_SLOW_CLOCK, EV_WATCHDOG, EV_SD,
-       EV_I2C, EV_KEY_LONG, EV_XFER, EVENTS };
+       EV_I2C, EV_KEY_LONG, EV_XFER, EV_USB, EVENTS };
 
 struct chip {
     uint32_t ram_size, rom_size;
@@ -57,9 +59,10 @@ struct sl6801 {
     uint8_t pmu[256];
     uint32_t keys;
     uint32_t high[6];               /* output pins by bank */
+    struct musb *usb;
     struct i2c_device *i2c, *talking;   /* on the bus; answered the START */
     uint32_t sd_lba, sd_flags;      /* the data command under way */
-    bool pmu_key_down;
+    bool pmu_key_down, cable;
     uint64_t dac_end;               /* when the DAC's FIFO last ran dry */
     int64_t rtc_offset;             /* s, from the wall clock */
     uint32_t rtc_time;              /* written, waiting for the date */
@@ -81,11 +84,22 @@ static void schedule(struct sl6801 *s, int ev, uint64_t at)
             s->m.next_event = s->at[i];
 }
 
+/* The USB host's next turn: at once, but not while the bus is busy. */
+static void usb_wake(struct usb_port *p)
+{
+    struct sl6801 *s = p->owner;
+    uint64_t at = s->m.now < p->busy ? p->busy : s->m.now + 1;
+    if (p->turn && at < s->at[EV_USB])
+        schedule(s, EV_USB, at);
+}
+
 /* ---- clocks ---- */
 #define PLL2        0x40080000u
 #define AUDIO_PLL0  0x40080010u
 #define CLK_CPU     0x40080040u
 #define CLK_NOR     0x400800a0u
+#define CLK_GATES1  0x40080064u     /* those that are on: 0x20 to 0x3f */
+#define CLK_GATE_USB (1u << 3)
 
 static void clocks(struct sl6801 *s)
 {
@@ -471,6 +485,17 @@ void sl6801_pmu_key(struct sl6801 *s, bool down)
     }
 }
 
+/* USB power, and whatever is at the cable's other end */
+static void cable(struct sl6801 *s, bool in)
+{
+    if (in == s->cable)
+        return;
+    s->cable = in;
+    s->pmu[0x2a] = (s->pmu[0x2a] & ~4) | (in ? 4 : 0);
+    pmu_event(s, 0x30, in ? 0x08 : 0x10);
+    musb_cable(s->usb, in);
+}
+
 static void pmu_write(struct sl6801 *s, uint8_t reg, uint8_t v)
 {
     switch (reg) {
@@ -686,6 +711,8 @@ static uint32_t read_word(struct sl6801 *s, uint32_t a)
 
 static uint32_t io_read(struct machine *m, uint32_t a, unsigned size)
 {
+    if (a - USB_BASE < MUSB_SIZE)
+        return musb_read(((struct sl6801 *)m)->usb, a - USB_BASE, size);
     uint32_t v = read_word((struct sl6801 *)m, a & ~3u) >> (a & 3) * 8;
     return size == 4 ? v : v & ((1u << size * 8) - 1);
 }
@@ -718,6 +745,10 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
         R(s, a) = v;
         clocks(s);
         return;
+    case CLK_GATES1:
+        R(s, a) = v;
+        musb_clock(s->usb, v & CLK_GATE_USB);
+        return;
     case AUDIO_PLL0:
         R(s, a) = v >> 30 ? v | 1u << 28 : v & ~(1u << 28);
         return;
@@ -749,7 +780,11 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
 static void io_write(struct machine *m, uint32_t a, uint32_t v, unsigned size)
 {
     struct sl6801 *s = (struct sl6801 *)m;
-    if (size != 4) {                    /* byte registers: the USB block */
+    if (a - USB_BASE < MUSB_SIZE) {
+        musb_write(s->usb, a - USB_BASE, v, size);
+        return;
+    }
+    if (size != 4) {
         uint32_t shift = (a & 3) * 8, mask = ((1u << size * 8) - 1) << shift;
         v = (read_word(s, a & ~3u) & ~mask) | (v << shift & mask);
     }
@@ -786,6 +821,14 @@ static void run_events(struct machine *m)
             R(s, XFER_CTRL) |= XFER_DONE;
             xfer_line(s);
             break;
+        case EV_USB: {
+            struct usb_port *p = musb_port(s->usb);
+            if (p->turn) {
+                uint64_t next = p->turn(p->host, m->now);
+                schedule(s, EV_USB, next);
+            }
+            break;
+        }
         case EV_KEY_LONG: pmu_event(s, 0x31, 0x20); break;
         }
     }
@@ -794,7 +837,10 @@ static void run_events(struct machine *m)
 static void key(struct machine *m, const char *name, bool down)
 {
     struct sl6801 *s = (struct sl6801 *)m;
-    s->board->key(s, name, down);
+    if (!strcmp(name, "usb"))
+        cable(s, down);
+    else
+        s->board->key(s, name, down);
 }
 
 static void reset(struct machine *m)
@@ -830,7 +876,7 @@ static void reset(struct machine *m)
     s->pmu[0x20] = 0x2f;
     s->pmu[0x24] = 0x44;
     s->pmu[0x27] = 0x02;
-    s->pmu[0x2a] = 0x48;                /* on battery */
+    s->pmu[0x2a] = 0x48 | (s->cable ? 4 : 0);
     s->pmu[0x2e] = 0x54;                /* 3.99 V */
     s->pmu[0x47] = 1;
     if (s->board->sl6806) {
@@ -838,6 +884,10 @@ static void reset(struct machine *m)
         s->pmu[0x13] = 0x28;            /* and no boot reason */
         s->pmu[0x14] = 0x34;
     }
+    musb_clock(s->usb, false);
+    musb_reset(s->usb);
+    if (musb_port(s->usb)->turn)
+        schedule(s, EV_USB, m->now + 1);
     clocks(s);
 
     /* and it copies the image's first 4 KiB to RAM and calls it */
@@ -851,6 +901,7 @@ static void free_machine(struct machine *m)
     free(m->ram);
     free(m->flash);
     free(((struct sl6801 *)m)->i2c);
+    free(((struct sl6801 *)m)->usb);
     free(m);
 }
 
@@ -890,6 +941,9 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->panel = panel_new(board->width, board->height, board->col_offset,
                          board->row_offset, board->normal_inverted);
     m->card = card;
+    s->usb = musb_new(m, 41, 42, usb_wake);
+    m->usb = musb_port(s->usb);
+    m->usb->owner = s;
 
     /* The partition table's firmware entry names the board; an image of
      * our own flash range has none. */

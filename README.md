@@ -22,7 +22,11 @@ On an iPhone 12 only the speed test has run, and it is fast enough for them all
 (`docs/cpu-core.md`). Not tested yet: the players themselves there, Firefox, and the sound against a recording
 of a real player.
 
-Not there: the radio, the microphone (it records silence), Bluetooth and USB.
+Its USB (YP3, YP3-T28M, YP4, M7): the headless program connects the player to a USB/IP
+client on this PC, Linux's own among them, with Rockbox's USB stack and driver as they are
+(`docs/usb.md`).
+
+Not there: the radio, the microphone (it records silence), Bluetooth, and the TS17's and TS28's USB.
 Speeds are close to the player's, not exact, so don't use it to measure how fast
 the firmware is. The TS17's and TS28's caches aren't modelled: their code in flash and in the
 large RAM runs faster than on the player. On the YP3-T28M, eleven functions that run from flash take within 3% of the
@@ -49,6 +53,8 @@ own open drivers use.
 host talk to the firmware's own functions: `test/shell.py` uses them in place of a
 USB serial port, to type into the shell that Rockbox's dev builds have.
 
+With `usbip=PORT` the player's USB cable leads to this PC: `docs/usb.md`.
+
 `build/shamrock-window yp3 package=FILE window=0` runs a package in a window: the arrow keys,
 Enter and Backspace (Back), Esc or H for Home, M Menu, P Power, + and −, and the mouse as a
 finger.
@@ -65,6 +71,8 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
     test/window.py PLAYER PACKAGE   # the window, without a screen or a speaker (Pillow)
     test/shell.py PLAYER ELF PACKAGE       # a dev build's shell, by trap and call
+    test/usb.py PLAYER PACKAGE      # the player as a USB disk: read, write, pull the cable, eject
+    test/usb_linux.py PLAYER PACKAGE    # the same by Linux's drivers, in a virtual machine
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
@@ -80,7 +88,8 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
 - `emu/`: the emulator, in C. `cpu.c`, `decode.c`, `fpu.c`: the processor. `sl6801.c`: the
   chip of the YP3 and the YP3-T28M, and its sibling in the YP4 and the M7, the SL6806.
   `yp3.c`, `yp3t28m.c`, `yp4.c`, `m7.c`: their boards. `lark.c`: the
-  chip of the TS17 and the TS28. `tengsen.c`: their boards. `machine.h` is what lies between them.
+  chip of the TS17 and the TS28. `tengsen.c`: their boards. `musb.c`: the USB controller of the
+  first four; `usbhost.c`, `usbip.c`: the PC at the other end of its cable. `machine.h` is what lies between them.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.
 

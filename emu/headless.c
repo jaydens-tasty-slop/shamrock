@@ -13,12 +13,15 @@
 #include "gdb.h"
 #include "panel.h"
 #include "session.h"
+#include "usbip.h"
 #include "window.h"
 
 static struct session s;
 static struct gdb *gdb;
 static struct window *window;
+static struct usbip *usbip;
 static bool window_closed;
+enum { USB_SLICE = 250000 };         /* ns between looks at the USB/IP socket */
 static FILE *wav;
 static uint32_t wav_frames, wav_rate;
 
@@ -27,14 +30,16 @@ static void usage(void)
     fprintf(stderr,
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH] [add=/CARD/PATH=FILE]...\n"
-        "                [gdb=PORT] [window=SCALE]\n"
+        "                [gdb=PORT] [usbip=PORT] [window=SCALE]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "time: the player's clock at the start, seconds since 1970, local.\n"
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
+        "usbip: the USB cable leads to a PC there, 127.0.0.1:PORT (docs/usb.md).\n"
         "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
         "  scale. step=1: no, it obeys the commands below, and `run` keeps that pace.\n"
         "commands on stdin:\n"
-        "  run MS            let guest time pass; answers the time and the state\n"
+        "  run MS [usb]      let guest time pass; answers the time and the state. usb: no\n"
+        "                    longer than until there is something new from the player's USB\n"
         "  key NAME down|up  up down left right select power volup voldown ... usb\n"
         "  touch ID X Y down|up\n"
         "  fb FILE           the panel as a PPM; answers the backlight, 0-100\n"
@@ -47,6 +52,7 @@ static void usage(void)
         "  card FILE         the card's image as it is now\n"
         "  gdb PORT [ADDR]   let GDB connect to 127.0.0.1:PORT, during run too; ADDR: of\n"
         "                    __threads, so that its first stop names the right thread\n"
+        "  usb               what the PC at the end of the cable sees\n"
         "  gdb               is one connected or are we waiting?\n"
         "  regs, stats, quit\n");
     exit(2);
@@ -241,17 +247,25 @@ static bool turn(void)
     return !window_closed;
 }
 
-/* To guest time until; at a player's pace in a window. */
-static void run(uint64_t until)
+/* To guest time until; at a player's pace in a window. for_usb: or to its next news. */
+static void run(uint64_t until, bool for_usb)
 {
-    while (s.m->now < until && !s.m->stop && turn()) {
+    unsigned news = usbip ? usbip_news(usbip) : 0;
+    if (usbip)
+        usbip_turn(usbip);
+    while (s.m->now < until && !s.m->stop && turn() &&
+           !(for_usb && usbip && usbip_news(usbip) != news)) {
         uint64_t slice = window ? s.m->now + 5000000 : until;
+        if (usbip && slice > s.m->now + USB_SLICE)
+            slice = s.m->now + USB_SLICE;
         if (slice > until)
             slice = until;
         if (gdb)
             gdb_run(gdb, slice);
         else
             session_run(&s, slice);
+        if (usbip)
+            usbip_turn(usbip);
         if (window)
             window_pace(window);
     }
@@ -273,8 +287,8 @@ static const char *command(char *line)
     unsigned n = split(line, word);
     if (!n)
         return "no command";
-    if (!strcmp(word[0], "run") && n == 2) {
-        run(s.m->now + (uint64_t)(atof(word[1]) * 1e6));
+    if (!strcmp(word[0], "run") && (n == 2 || (n == 3 && !strcmp(word[2], "usb")))) {
+        run(s.m->now + (uint64_t)(atof(word[1]) * 1e6), n == 3);
         printf("ok %.3f %s\n", s.m->now / 1e6, window_closed ? "window closed" : session_end_reason(&s));
     } else if (!strcmp(word[0], "key") || !strcmp(word[0], "touch")) {
         const char *e = input(word, n);
@@ -288,6 +302,10 @@ static const char *command(char *line)
         if (e)
             return e;
         puts("ok");
+    } else if (!strcmp(word[0], "usb") && n == 1) {
+        if (!usbip)
+            return "not started with usbip=PORT";
+        printf("ok %s\n", usbip_state(usbip));
     } else if (!strcmp(word[0], "fb") && n == 2) {
         const char *e = fb(word[1]);
         if (e)
@@ -363,10 +381,14 @@ static const char *command(char *line)
 /* The next line of stdin; the debugger gets its answers meanwhile. */
 static bool next_line(char *line, int size)
 {
-    while ((gdb || window) && turn()) {
-        struct pollfd p[2] = { { 0, POLLIN, 0 }, { gdb ? gdb_fd(gdb) : -1, POLLIN, 0 } };
-        if (poll(p, 2, window ? 20 : -1) > 0 && p[1].revents)
+    while ((gdb || window || usbip) && turn()) {
+        struct pollfd p[2 + USBIP_FDS] = { { 0, POLLIN, 0 },
+                                           { gdb ? gdb_fd(gdb) : -1, POLLIN, 0 } };
+        unsigned n = usbip ? usbip_fds(usbip, p + 2) : 0;
+        if (poll(p, 2 + n, window ? 20 : -1) > 0 && p[1].revents)
             gdb_poll(gdb);
+        if (usbip)
+            usbip_turn(usbip);
         if (p[0].revents)
             break;
     }
@@ -417,7 +439,8 @@ int main(int argc, char **argv)
 
     for (int i = 2; i < argc; i++) {
         static const char *const known[] = { "package=", "flash=", "card=", "mib=",
-                                             "time=", "add=/", "gdb=", "window=", "step=" };
+                                             "time=", "add=/", "gdb=", "usbip=",
+                                             "window=", "step=" };
         bool found = false;
         for (size_t k = 0; k < sizeof known / sizeof *known; k++)
             found |= !strncmp(argv[i], known[k], strlen(known[k]));
@@ -476,6 +499,11 @@ int main(int argc, char **argv)
         printf("error %s\n", error);
         return 1;
     }
+    if ((value = option(argc, argv, "usbip")) &&
+        !(usbip = usbip_open(s.m, argv[1], atoi(value), &error))) {
+        printf("error %s\n", error);
+        return 1;
+    }
     if ((value = option(argc, argv, "gdb"))) {
         if ((error = open_gdb(value, NULL))) {
             printf("error %s\n", error);
@@ -488,7 +516,7 @@ int main(int argc, char **argv)
     puts("ok ready");
     fflush(stdout);
     if (window && !option(argc, argv, "step")) {
-        run(UINT64_MAX);
+        run(UINT64_MAX, false);
         fprintf(stderr, "%s\n", window_closed ? "window closed" : session_end_reason(&s));
         strcpy(line, "quit");
     }
@@ -501,6 +529,8 @@ int main(int argc, char **argv)
     wav_close();
     if (gdb)
         gdb_close(gdb);
+    if (usbip)
+        usbip_close(usbip);
     if (window)
         window_close(window);
     session_free(&s);
