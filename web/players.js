@@ -1,0 +1,60 @@
+// Every player the page can show, as data. To add one: a screen size, a body
+// color and its keys. The page builds the skin from this; nothing else in it
+// knows one player from another.
+//
+// pad:    a d-pad ring with a center key. Its corners press both neighbors.
+// left / right: rows of side keys, shown under the screen.
+// combos: one-tap buttons for key chords, or for a long hold (hold: ms).
+// keyboard: KeyboardEvent.code -> key names.
+// realMips: full speed in million instructions/s, if measured, for "% of real".
+
+const VOLUME = { Equal: ['volup'], NumpadAdd: ['volup'], PageUp: ['volup'],
+                 Minus: ['voldown'], NumpadSubtract: ['voldown'], PageDown: ['voldown'] };
+
+export const PLAYERS = {
+  'yp3': {
+    title: 'YP3',
+    screen: { width: 128, height: 160 },
+    touch: false,
+    body: { color: '#25272d', edge: '#3a3d46', radius: 26 },
+    pad: { up: 'M', down: '−', left: '⏮', right: '⏭', center: '⏯' },
+    combos: [
+      { label: 'Home', keys: ['up', 'left'], hint: 'Up + Left' },
+      { label: 'Files', keys: ['select', 'up'], hint: 'Center + Up, in Now Playing' },
+      { label: 'Stop', keys: ['select', 'down'], hint: 'Center + Down, in Now Playing' },
+    ],
+    keyboard: { ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'], ArrowRight: ['right'],
+                Enter: ['select'], Space: ['select'], Escape: ['up', 'left'], KeyH: ['up', 'left'] },
+    help: 'Arrows, Enter for the center key, Esc for Home.',
+  },
+  'yp3-t28m': {
+    title: 'YP3-T28M',
+    screen: { width: 240, height: 320 },
+    touch: true,
+    body: { color: '#1b1c20', edge: '#4a4d55', radius: 22 },
+    keys: [
+      { key: 'power', label: 'Power' },
+      { key: 'voldown', label: 'Vol −' },
+      { key: 'volup', label: 'Vol +' },
+    ],
+    keyboard: { ...VOLUME, KeyP: ['power'], End: ['power'] },
+    help: 'Click the screen to touch it. + and − for volume, P for Power.',
+  },
+  'ts28': {
+    title: 'TS28',
+    screen: { width: 240, height: 320 },
+    touch: true,
+    body: { color: '#22303a', edge: '#4b6170', radius: 22 },
+    keys: [
+      { key: 'back', label: 'Back' },
+      { key: 'play', label: '⏯', name: 'Play' },
+      { key: 'menu', label: 'M', name: 'Menu' },
+      { key: 'voldown', label: 'Vol −' },
+      { key: 'volup', label: 'Vol +' },
+      { key: 'power', label: 'Power' },
+    ],
+    keyboard: { ...VOLUME, Backspace: ['back'], Escape: ['back'], Enter: ['play'], Space: ['play'],
+                KeyM: ['menu'], KeyP: ['power'], End: ['power'] },
+    help: 'Click the screen to touch it. Esc is Back, Enter Play, M Menu, + and − volume, P Power.',
+  },
+};

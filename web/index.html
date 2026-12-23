@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shamrock: Rockbox in your browser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1512">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="An emulator that runs Rockbox builds for cheap MP3 players.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="open-picker" type="button" aria-haspopup="dialog"><span id="build-name">Shamrock</span><small id="build-sub">Pick a build</small></button>
+  <output id="speed" aria-live="off"></output>
+  <button id="pause" type="button" hidden aria-label="Pause">⏸</button>
+</header>
+<p id="dev-note" hidden>Dev build: emulator only, don't flash it.</p>
+<main id="player">
+  <div id="bezel">
+    <canvas id="screen"></canvas>
+    <button id="start" type="button"><b id="start-title">Tap to start</b><span id="start-sub"></span><progress id="progress" max="1" hidden></progress></button>
+  </div>
+  <div id="controls"></div>
+</main>
+<p id="help"></p>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <div class="sheet-head"><h1 id="picker-title">Pick a build</h1><button type="button" id="close-picker" aria-label="Close">✕</button></div>
+  <fieldset id="players"><legend>Player</legend></fieldset>
+  <h2>Releases</h2><ul id="list-release"></ul>
+  <h2>Dev builds</h2><p class="warn">Emulator only, don't flash these.</p><ul id="list-dev"></ul>
+  <h2>Your own</h2>
+  <label class="file">Open a file<input id="file" type="file"></label>
+  <p class="fine">It stays on this device. Shamrock is unofficial and isn't part of the Rockbox project.</p>
+</dialog>
+<noscript>Shamrock needs JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
