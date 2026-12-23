@@ -1,5 +1,5 @@
-// The published page in WebKit, Safari's engine, at iPhone 12 size: keeps each
-// player's newest build and the test files, cuts the connection, starts each
+// The published page in WebKit, Safari's engine, at iPhone 12 size: keeps the
+// newest for all players and the test files, cuts the connection, starts each
 // and plays the test music. Needs playwright (see webkit.mjs):
 //   node test/live.mjs ADDRESS OUT PLAYER...
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -44,14 +44,12 @@ const shot = name => page.screenshot({ path: path.join(OUT, `live-${name}.png`) 
 const text = id => page.evaluate(i => document.getElementById(i).textContent, id);
 
 try {
-  for (const p of players) {
-    await visit('?player=' + p);
-    if (p === players[0]) check('the headers are there', await page.evaluate(() => self.crossOriginIsolated && !!self.SharedArrayBuffer));
-    await page.click('#open-picker'); await page.waitForTimeout(500);
-    await page.click('#keep-one');
-    await page.waitForFunction(() => document.getElementById('keep-one').textContent.endsWith(': kept') && document.getElementById('keep-progress').hidden, null, { timeout: 120000 });
-    console.log(`live: ${await text('keep-one')}`);
-  }
+  await visit('');
+  check('the headers are there', await page.evaluate(() => self.crossOriginIsolated && !!self.SharedArrayBuffer));
+  await page.click('#open-picker'); await page.waitForTimeout(500);
+  await page.click('#keep-all');
+  await page.waitForFunction(() => document.getElementById('keep-all').textContent.endsWith(': kept') && document.getElementById('keep-progress').hidden, null, { timeout: 400000 });
+  console.log(`live: ${await text('keep-all')}`);
   const credits = await page.getAttribute('#extras-credits', 'href');
   check('the credits are there', await page.evaluate(async u => (await (await fetch(u)).text()).includes('Kimiko Ishizaka'), credits), credits);
   await page.click('#extras-add');
@@ -64,7 +62,7 @@ try {
     await page.click('#start');
     await page.waitForFunction(() => document.getElementById('start').hidden || document.getElementById('start').classList.contains('error'), null, { timeout: 60000 });
     await page.waitForTimeout(9000);
-    check(`${p} runs without a connection`, await page.evaluate(() => document.getElementById('start').hidden), await text('start-sub'));
+    check(`${p} runs without a connection: ${await text('build-sub')} ${await text('card-note')}`, await page.evaluate(() => document.getElementById('start').hidden), await text('start-sub'));
     await shot(p);
     // Home, Files, Playlists (the last: there are no Books without Reader), All test tracks
     const at = async sel => page.locator(sel).first().boundingBox(), press = async (x, y, wait = 1500) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(wait); };
