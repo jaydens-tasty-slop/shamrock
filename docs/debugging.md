@@ -59,7 +59,7 @@ as many sessions as you like, one after the other; Ctrl-C there ends it. In Rock
         "miDebuggerServerAddress": "127.0.0.1:3333",
         "targetArchitecture": "arm",
         "setupCommands": [
-            { "text": "source ${workspaceFolder}/build/yp3-emu/gdb.init" }
+            { "text": "source ${workspaceFolder}/build/emu-runs/session-shell/yp3-emu/gdb.init" }
         ]
     }
 
