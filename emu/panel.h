@@ -7,6 +7,7 @@
 
 struct panel {
     unsigned width, height;         /* visible */
+    unsigned corner_radius;         /* the glass has round corners; its pixels go on under them */
     unsigned col_offset, row_offset; /* the visible part in panel memory */
     bool normal_inverted;           /* INVON shows RGB565 as itself */
     uint16_t *pixels;               /* width * height, RGB565 */

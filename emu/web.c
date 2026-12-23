@@ -78,6 +78,8 @@ const uint16_t *EXPORT(frame)(void)
 }
 unsigned EXPORT(width)(void) { return s.m->panel->width; }
 unsigned EXPORT(height)(void) { return s.m->panel->height; }
+/* Of the glass, whose round corners hide some of the picture; 0: they are square. */
+unsigned EXPORT(corner_radius)(void) { return s.m->panel->corner_radius; }
 unsigned EXPORT(brightness)(void) { return s.m->brightness; }
 
 /* The speed test: instructions run in all, in millions. */

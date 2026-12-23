@@ -23,10 +23,11 @@ const emu = await createEmulator({ player, file: { name, bytes }, card,
 
 Methods:
 
-- `frame()`: once per animation frame. `{ width, height, pixels, brightness }`
+- `frame()`: once per animation frame. `{ width, height, pixels, brightness, cornerRadius }`
   or null if nothing changed since the last call. `pixels` is a Uint16Array of
   RGB565, valid until the next call; `brightness` 0..1, 0 is backlight off (a
-  brightness change alone also returns a frame).
+  brightness change alone also returns a frame). `cornerRadius`: of the glass, in
+  panel pixels, 0 for square corners. `pixels` has what the corners hide too.
 - `key(name, down)`: physical keys: up, down, left, right, select, power,
   volup, voldown, menu, back, play. A player ignores the ones it doesn't have.
   Chords are two keys down.

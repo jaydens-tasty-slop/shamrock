@@ -10,6 +10,7 @@ struct sl6801;
 /* What differs per board. */
 struct sl6801_board {
     unsigned width, height, col_offset, row_offset;
+    unsigned corner_radius;         /* of the glass over the panel, 0: square corners */
     bool normal_inverted;
     unsigned lcd_byte_ns, lcd_div;  /* a byte of a frame's time at that divider */
     bool sl6806;                    /* the chip */

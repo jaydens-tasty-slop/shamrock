@@ -39,7 +39,22 @@ function fitScreen() {
   const k = Math.max(1, Math.floor(Math.min(w * dpr / width, h * dpr / height)));
   canvas.style.width = `${width * k / dpr}px`;
   canvas.style.height = `${height * k / dpr}px`;
+  scale = k / dpr;
+  roundCorners();
 }
+
+// The glass's round corners hide some of the picture: the emulator says how much.
+let scale = 1, cornerRadius = 0;
+const CORNERS = 'shamrock-corners';
+try { $('corners').checked = localStorage.getItem(CORNERS) !== 'off'; } catch { $('corners').checked = true; }
+function roundCorners() {
+  $('glass').hidden = !cornerRadius;
+  canvas.style.borderRadius = $('corners').checked ? `${cornerRadius * scale}px` : '';
+}
+$('corners').addEventListener('change', () => {
+  try { localStorage.setItem(CORNERS, $('corners').checked ? 'on' : 'off'); } catch { /* for this visit */ }
+  roundCorners();
+});
 
 let image = null, rgba = null;
 const LUT = new Uint32Array(65536);
@@ -47,7 +62,8 @@ for (let v = 0; v < 65536; v++) {
   const r = v >> 11, g = v >> 5 & 63, b = v & 31;
   LUT[v] = (0xff000000 | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2)) >>> 0;
 }
-function draw({ width, height, pixels, brightness }) {
+function draw({ width, height, pixels, brightness, cornerRadius: radius = 0 }) {
+  if (radius !== cornerRadius) { cornerRadius = radius; roundCorners(); }
   if (!image || image.width !== width || image.height !== height) {
     canvas.width = width; canvas.height = height;
     image = ctx.createImageData(width, height);
@@ -208,6 +224,16 @@ function button(label, { key, title } = {}) {
 function buildControls(p) {
   const box = $('controls');
   box.replaceChildren();
+  const keys = (list, cls) => {
+    const grid = document.createElement('div'); grid.className = cls;
+    for (const k of list) {
+      const b = button(k.label, { key: k.key, title: k.name });
+      press(b, () => [k.key]);
+      grid.append(b);
+    }
+    box.append(grid);
+  };
+  if (p.above) keys(p.above, 'above');
   if (p.pad) {
     const row = document.createElement('div'); row.className = 'pad-row';
     const pad = document.createElement('div'); pad.className = 'pad';
@@ -228,15 +254,7 @@ function buildControls(p) {
     }
     box.append(row);
   }
-  if (p.keys) {
-    const grid = document.createElement('div'); grid.className = 'keys';
-    for (const k of p.keys) {
-      const b = button(k.label, { key: k.key, title: k.name });
-      press(b, () => [k.key]);
-      grid.append(b);
-    }
-    box.append(grid);
-  }
+  if (p.keys) keys(p.keys, 'keys');
 }
 
 const typing = e => document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey;
@@ -445,7 +463,7 @@ function choose(next, { push = true } = {}) {
   document.body.style.setProperty('--edge', p.body.edge);
   document.body.style.setProperty('--radius', p.body.radius + 'px');
   canvas.width = p.screen.width; canvas.height = p.screen.height; canvas.style.opacity = '';
-  image = null;
+  image = null; cornerRadius = 0;
   buildControls(p);
   fitScreen();
   b || next.file ? ready() : overlay('Pick a build', `None listed for the ${p.title} yet`);

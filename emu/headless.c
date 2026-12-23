@@ -36,13 +36,16 @@ static void usage(void)
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
         "usbip: the USB cable leads to a PC there, 127.0.0.1:PORT (docs/usb.md).\n"
         "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
-        "  scale. step=1: no, it obeys the commands below, and `run` keeps that pace.\n"
+        "  scale. C: the picture without the glass's round corners, and with them again.\n"
+        "  step=1: no, it obeys the commands below, and `run` keeps that pace.\n"
         "commands on stdin:\n"
         "  run MS [usb]      let guest time pass; answers the time and the state. usb: no\n"
         "                    longer than until there is something new from the player's USB\n"
         "  key NAME down|up  up down left right select power volup voldown ... usb\n"
         "  touch ID X Y down|up\n"
         "  fb FILE           the panel as a PPM; answers the backlight, 0-100\n"
+        "  panel             its width, height and the radius of the glass's corners, which\n"
+        "                    hide some of what fb shows\n"
         "  peek ADDR LEN FILE   guest RAM; poke ADDR FILE\n"
         "  wav FILE | wav -  record the sound; stop\n"
         "  trap ADDR FILE    the guest function there no longer runs: the text it is\n"
@@ -311,6 +314,9 @@ static const char *command(char *line)
         if (e)
             return e;
         printf("ok %u\n", s.m->brightness);
+    } else if (!strcmp(word[0], "panel") && n == 1) {
+        const struct panel *p = s.m->panel;
+        printf("ok %u %u %u\n", p->width, p->height, p->corner_radius);
     } else if (!strcmp(word[0], "peek") && n == 4) {
         uint32_t at = strtoul(word[1], NULL, 0), len = strtoul(word[2], NULL, 0);
         uint8_t *p = guest_ptr(s.m, at, len);

@@ -40,6 +40,7 @@ static void key(struct sl6801 *s, const char *name, bool down)
 static const struct sl6801_board yp4 = {
     .sl6806 = true,
     .width = 240, .height = 296,
+    .corner_radius = 64,            /* Rockbox's LCD_CORNER_RADIUS (config/yp4.h) */
     .lcd_byte_ns = 125, .lcd_div = 3,   /* measured: a frame in 18.1 ms */
     .firm = 0x10000,
     .adc = adc, .pad = pad, .key = key,

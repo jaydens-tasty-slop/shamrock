@@ -18,11 +18,12 @@ import wave
 from pathlib import Path
 
 import sound
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parent / "build"
-ESC, DOWN = 41, 81
+ESC, DOWN, C = 41, 81, 6
+ROUND = {"yp4"}                  # corners
 TOUCH = {"yp3-t28m", "ts28"}
 BOOT_MS = 9000
 
@@ -85,6 +86,24 @@ def music(player, package, folder):
           len(piece) == 3 * sound.RATE * 4 and piece in played.read_bytes())
 
 
+def corners(player, package, folder):
+    """Covered as by the glass, and whole after C; the rest is the same"""
+    covered, whole = folder / "covered.bmp", folder / "whole.bmp"
+    run(player, package, folder, [*press(BOOT_MS - 1000, ESC), (BOOT_MS, f"shot {covered}"), *press(BOOT_MS + 200, C),
+                                  (BOOT_MS + 700, f"shot {whole}"), (BOOT_MS + 900, "quit")])
+    a, b = (Image.open(f).convert("RGB") for f in (covered, whole))
+    scale = a.width // 240
+    ends = [a.getpixel((x, y)) for x in (1, a.width - 2) for y in (1, a.height - 2)]
+    differs = ImageChops.difference(a, b).convert("L").point(lambda v: 255 * (v > 0))
+    inside = Image.new("L", a.size)
+    edge = 2 * scale            # the arc's steps are a panel pixel wide
+    ImageDraw.Draw(inside).rounded_rectangle((edge, edge, a.width - edge - 1, a.height - edge - 1),
+                                             64 * scale - edge, fill=255)
+    check("round corners, and the whole picture after C",
+          not any(map(any, ends)) and differs.getbbox() is not None
+          and ImageChops.multiply(differs, inside).getbbox() is None)
+
+
 def main():
     player, packed = sys.argv[1], Path(sys.argv[2]).resolve()
     flags = subprocess.run(["pkg-config", "--cflags", "sdl2"], capture_output=True, text=True,
@@ -108,6 +127,8 @@ def main():
         top = Image.open(shots[0]).height // 8
         check("a tap" if player in TOUCH else "Home and a key",
               all(s.exists() for s in shots[:2]) and differ(shots[0], shots[1], top))
+        if player in ROUND:
+            corners(player, package, folder)
         music(player, package, folder)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))

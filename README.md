@@ -57,7 +57,7 @@ With `usbip=PORT` the player's USB cable leads to this PC: `docs/usb.md`.
 
 `build/shamrock-window yp3 package=FILE window=0` runs a package in a window: the arrow keys,
 Enter and Backspace (Back), Esc or H for Home, M Menu, P Power, + and −, and the mouse as a
-finger.
+finger. C shows what the YP4's round corners hide, and covers it again.
 
 Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
 

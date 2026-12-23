@@ -16,7 +16,8 @@ struct window {
     struct session *s;
     SDL_Window *window;
     SDL_Renderer *renderer;
-    SDL_Texture *texture;
+    SDL_Texture *texture, *corner;  /* corner: the top left one's cover, or NULL */
+    bool corners;                   /* covered, as by the glass */
     uint16_t *pixels;
     unsigned brightness;
     Uint32 drawn_at;
@@ -44,6 +45,28 @@ static const struct { const char *player, *key[2]; } homes[] = {
     { "m7", { "menu" } }, { "ts17", { "power" } }, { "ts28", { "back" } },
 };
 
+/* What the glass hides at the top left, smooth at any scale of the window */
+static SDL_Texture *corner_cover(SDL_Renderer *renderer, unsigned radius)
+{
+    enum { FINE = 8 };
+    int n = radius * FINE;
+    uint32_t *argb = malloc((size_t)n * n * sizeof *argb);
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            double out = hypot(n - x - .5, n - y - .5) - n + .5;    /* of the circle */
+            argb[y * n + x] = (uint32_t)lround(255 * fmin(fmax(out, 0), 1)) << 24;
+        }
+    SDL_Texture *t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                                       SDL_TEXTUREACCESS_STATIC, n, n);
+    if (t) {
+        SDL_UpdateTexture(t, NULL, argb, n * sizeof *argb);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+    }
+    free(argb);
+    return t;
+}
+
 struct window *window_open(struct session *s, const char *player, unsigned scale,
                            const char **error)
 {
@@ -67,6 +90,9 @@ struct window *window_open(struct session *s, const char *player, unsigned scale
         return NULL;
     }
     SDL_RenderSetLogicalSize(w->renderer, p->width, p->height);
+    if (p->corner_radius)
+        w->corner = corner_cover(w->renderer, p->corner_radius);
+    w->corners = true;
     w->pixels = calloc(p->width * p->height, sizeof *w->pixels);
     w->exposed = true;
     for (unsigned i = 0; i < ARRAY(homes); i++)
@@ -79,6 +105,8 @@ void window_close(struct window *w)
 {
     if (w->sound)
         SDL_CloseAudioDevice(w->sound);
+    if (w->corner)
+        SDL_DestroyTexture(w->corner);
     if (w->texture)
         SDL_DestroyTexture(w->texture);
     if (w->renderer)
@@ -98,6 +126,10 @@ static void press(struct window *w, const char *const key[2], bool down)
 
 static void on_key(struct window *w, SDL_Scancode code, bool down)
 {
+    if (code == SDL_SCANCODE_C && down) {
+        w->corners = !w->corners;
+        w->exposed = true;
+    }
     if (code == SDL_SCANCODE_ESCAPE || code == SDL_SCANCODE_H)
         press(w, w->home, down);
     for (unsigned i = 0; i < ARRAY(keyboard); i++)
@@ -131,6 +163,11 @@ static void draw(struct window *w)
     SDL_SetTextureColorMod(w->texture, light, light, light);
     SDL_RenderClear(w->renderer);
     SDL_RenderCopy(w->renderer, w->texture, NULL, NULL);
+    int r = m->panel->corner_radius, right = m->panel->width - r, bottom = m->panel->height - r;
+    for (int i = 0; i < 4 && w->corner && w->corners; i++)
+        SDL_RenderCopyEx(w->renderer, w->corner, NULL,
+                         &(SDL_Rect){ i & 1 ? right : 0, i & 2 ? bottom : 0, r, r }, 0, NULL,
+                         (i & 1 ? SDL_FLIP_HORIZONTAL : 0) | (i & 2 ? SDL_FLIP_VERTICAL : 0));
     SDL_RenderPresent(w->renderer);
 }
 

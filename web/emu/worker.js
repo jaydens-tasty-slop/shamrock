@@ -79,7 +79,8 @@ function report(now) {
     if (p) {
       const width = x.width(), height = x.height();
       const pixels = new Uint16Array(x.memory.buffer, p, width * height).slice();
-      m.frame = { width, height, pixels, brightness: x.brightness() / 100 };
+      m.frame = { width, height, pixels, brightness: x.brightness() / 100,
+                  cornerRadius: x.corner_radius() };
       move.push(pixels.buffer);
     }
     shown = now;

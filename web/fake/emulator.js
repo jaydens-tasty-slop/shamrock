@@ -53,7 +53,7 @@ export async function createEmulator({ player, file, onAudio, onStatus, onExit }
       const d = g.getImageData(0, 0, W, H).data;
       for (let i = 0, j = 0; i < pixels.length; i++, j += 4)
         pixels[i] = (d[j] & 0xf8) << 8 | (d[j + 1] & 0xfc) << 3 | d[j + 2] >> 3;
-      return { width: W, height: H, pixels };
+      return { width: W, height: H, pixels, cornerRadius: player === 'yp4' ? 64 : 0 };
     },
     key(name, down) { down ? keys.add(name) : keys.delete(name); },
     touch(id, x, y, down) { down ? touches.set(id, [x, y]) : touches.delete(id); },

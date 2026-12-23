@@ -112,7 +112,15 @@ try {
   if (PART === 'wide') {
   await size(844, 390, 3, true); await go('?fake&player=yp3'); await sleep(200); let g = await geometry();
   check('phone on its side fits', Math.abs(g.scale - Math.round(g.scale)) < .001 && !g.scroll && g.bottom >= 0, g); await tap('#start'); await sleep(700); await shot('landscape');
-  for (const p of ['yp3', 'yp4', 'm7', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, g.scale > 1 && Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p); }
+  for (const p of ['yp3', 'yp4', 'm7', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, g.scale > 1 && Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p);
+    const glass = await js(`(()=>{const r=parseFloat(getComputedStyle(document.getElementById('screen')).borderRadius)||0;return {radius:r*devicePixelRatio,hidden:document.getElementById('glass').hidden}})()`);
+    check(`${p}'s corners`, p === 'yp4' ? glass.radius === 64 * g.scale && !glass.hidden : !glass.radius && glass.hidden, glass);
+    if (p === 'yp4') {
+      const off = await js(`(()=>{document.getElementById('corners').click();return getComputedStyle(document.getElementById('screen')).borderRadius})()`);
+      check('the whole picture on request', off === '0px', off); await shot('desktop-yp4-whole');
+      await go('?fake&player=yp4'); check('and it stays so', !await js(`document.getElementById('corners').checked`));
+    }
+  }
   }
   check('no errors in the console', !errors.length, errors);
 } catch (e) { browser.failed++; console.log('FAIL', e, errors); }
