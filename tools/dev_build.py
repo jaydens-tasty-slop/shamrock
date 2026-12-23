@@ -178,8 +178,13 @@ def write_package(out: Path, manifest: str, at: int, flash: bytes, card: Path, e
         add("MANIFEST", manifest.encode())
         add(f"flash/{at:#010x}.bin", flash)
         for f in sorted(card.rglob("*")):
+            name = f"card/{f.relative_to(card)}"
             if f.is_file():
-                add(f"card/{f.relative_to(card)}", f.read_bytes())
+                add(name, f.read_bytes())
+            elif f.is_dir():        # an empty one counts too (eqs)
+                info = tarfile.TarInfo(name)
+                info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, epoch
+                t.addfile(info)
 
 
 def main() -> None:
