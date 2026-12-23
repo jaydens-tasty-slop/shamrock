@@ -1,6 +1,7 @@
 // The page with the real emulator and a real release (web/builds.json):
 // node test/real.mjs [screenshot folder]. The parts run at the same time.
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -9,11 +10,12 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 if (!PART) {
   const made = spawnSync('python3', [path.join(ROOT, 'test/real_package.py')], { stdio: 'inherit' });
   if (made.status) process.exit(1);
-  const codes = await Promise.all(['keys', 'sound', 'file', 'card', 'speed', 'list'].map(p => new Promise(done =>
+  const codes = await Promise.all(['keys', 'sound', 'file', 'card', 'speed', 'list', 'offline'].map(p => new Promise(done =>
     spawn(process.execPath, [import.meta.filename, OUT, p], { stdio: 'inherit' }).on('exit', done))));
   process.exit(codes.some(c => c) ? 1 : 0);
 }
 const { browser, errors, js, sleep, until, check, size, shot, go, at, touch, tap, picture, still, boot, finish } = await import('./browser.mjs');
+const { version } = await import('./server.mjs');
 const PACKAGE = await readFile(path.join(ROOT, 'build/real.tar.xz'));
 browser.serve['/builds.json'] = JSON.stringify({ builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-22', kind: 'release',
   source: 'https://example.com/', files: { yp3: { url: 'real.tar.xz', size: PACKAGE.length } } }] });
@@ -30,6 +32,17 @@ const home = async () => { await tap('.combos .key'); return still(); };
 // Counts the sound the page hands to its player, by listening on the way.
 const listen = `(()=>{window.__sound=[];const p=MessagePort.prototype,o=p.postMessage;p.postMessage=function(m,...r){if(m?.samples)__sound.push([m.rate,m.samples.slice()]);return o.call(this,m,...r)}})()`;
 const heard = () => js(`(()=>{const all=__sound.splice(0);let frames=0,ups=0,max=0,last=0,rate=0;for(const [r,s] of all){rate=r;for(let i=0;i<s.length;i+=2){const v=s[i];if(last<0&&v>=0)ups++;last=v;max=Math.max(max,Math.abs(v));frames++}}return{rate,frames,max,hz:frames?ups*rate/frames:0}})()`);
+
+// Test files for the card, of which the YP3 can use the first only.
+if (PART === 'offline') {
+  const sha256 = b => createHash('sha256').update(b).digest('hex'), text = Buffer.from('onetwo');
+  browser.serve['/extras.bin'] = text;
+  browser.serve['/version.js'] = version();
+  browser.serve['/builds.json'] = JSON.stringify({ extras: { url: 'extras.bin', size: 6, sha256: sha256(text), credits: 'none', files: [
+    { path: 'AAA/one.txt', size: 3, type: 'music' }, { path: 'BBB/two.epub', size: 3, type: 'book', needs: '.rockbox/rocks/apps/none.rock' }] },
+  builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-22', kind: 'release', source: 'https://example.com/',
+    files: { yp3: { url: 'real.tar.xz', size: PACKAGE.length, sha256: sha256(PACKAGE) } } }] });
+}
 
 // The build list as it is published, not the test's own package.
 if (PART === 'list') browser.serve = {};
@@ -82,6 +95,23 @@ try {
     await shot('real-speed');
     await js(`document.getElementById('close-speed').click()`); await tap('#start'); await sleep(300);
     check('the paused player goes on afterwards', await js(`document.getElementById('start').hidden`));
+  }
+  if (PART === 'offline') {
+    await tap('#open-picker'); await sleep(300);
+    await js(`document.getElementById('keep-one').click()`);
+    await until(`document.querySelectorAll('#kept .play').length===1&&document.getElementById('keep-progress').hidden`, 'the build kept', 60);
+    browser.down = true;
+    await go('?player=yp3'); await boot(); await home(); await press('select');
+    const without = await picture(); await shot('real-offline');
+    check('a kept build runs without a connection', await js(`document.getElementById('start').hidden`));
+    browser.down = false;
+    await go('?player=yp3'); await tap('#open-picker'); await sleep(300);
+    await js(`document.getElementById('extras-add').click()`);
+    await until(`!document.getElementById('picker').open`, 'the test files');
+    browser.down = true;
+    await go('?player=yp3'); await boot(); await home(); await press('select');
+    check('test files are on the card, also without a connection', await picture() !== without); await shot('real-offline-extras');
+    errors.length = 0;
   }
   if (PART === 'list') {
     check('the start says how big the download is', /, \d+\.\d MB$/.test(await js(`document.getElementById('start-sub').textContent`)));
