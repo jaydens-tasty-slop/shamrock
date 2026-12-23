@@ -27,7 +27,6 @@ function withText(s, use) {
 function check(error) { if (error) throw new Error(text(error)); }
 
 async function start({ player, file, card, epoch }) {
-  if (card) throw new Error("Opening a card image isn't supported yet.");
   status('Starting', 0);
   const url = new URL('shamrock.wasm', import.meta.url);
   const env = { env: { emscripten_notify_memory_growth() {} },
@@ -48,6 +47,7 @@ async function start({ player, file, card, epoch }) {
   }
   x.shamrock_dealloc(p);
   check(withText(player, name => x.start(name, epoch)));
+  if (card) restoreCard(card);
   postMessage({ type: 'ready' });
   resume();
 }
@@ -115,13 +115,20 @@ function turn() {
 const wake = new MessageChannel();
 wake.port1.onmessage = () => { queued = false; turn(); };
 
+const CHUNK = 65536;
 function saveCard() {
-  const image = new Uint8Array(x.card_blocks() * 512);
-  for (let i = 0; i < image.length >> 16; i++) {
-    const p = x.card_chunk(i);
-    if (p) image.set(bytes(p, 65536), i << 16);
+  const changes = [];
+  for (let i = 0; (i = x.card_next_change(i)) >= 0; i++)
+    changes.push({ index: i, bytes: bytes(x.card_chunk(i), CHUNK).slice() });
+  postMessage({ type: 'card', changes }, changes.map(c => c.bytes.buffer));
+}
+function restoreCard(changes) {
+  const p = x.shamrock_alloc(CHUNK);
+  for (const c of changes) {
+    bytes(p, CHUNK).set(c.bytes);
+    x.card_restore(c.index, p);
   }
-  postMessage({ type: 'card', image }, [image.buffer]);
+  x.shamrock_dealloc(p);
 }
 
 onmessage = async ({ data: m }) => {

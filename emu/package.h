@@ -18,6 +18,9 @@ struct package {
 struct package_reader;
 struct package_reader *package_begin(uint32_t flash_size, uint64_t card_bytes);
 const char *package_feed(struct package_reader *r, const uint8_t *data, size_t n);
+/* One more file for the card, after the package's own. */
+const char *package_add(struct package_reader *r, const char *path, const uint8_t *data,
+                        size_t n);
 /* Finishes the card and hands everything over; the reader is gone. */
 const char *package_end(struct package_reader *r, struct package *out);
 #endif

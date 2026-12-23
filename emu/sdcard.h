@@ -11,7 +11,8 @@
 struct sdcard {
     uint32_t blocks;
     uint8_t **chunks;               /* SD_CHUNK bytes each, or NULL */
-    bool dirty;                     /* written to since the caller cleared it */
+    uint8_t *written;               /* per chunk: changed since the caller
+                                       cleared it */
     bool app;                       /* the next command is an ACMD */
     unsigned state;                 /* CURRENT_STATE of the R1 status */
 };

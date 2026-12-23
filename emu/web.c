@@ -25,6 +25,11 @@ void EXPORT(load_begin)(unsigned card_mib)
 }
 const char *EXPORT(load_feed)(const uint8_t *p, unsigned n) { return package_feed(reader, p, n); }
 
+const char *EXPORT(load_add)(const char *path, const uint8_t *p, unsigned n)
+{
+    return package_add(reader, path, p, n);
+}
+
 static void on_audio(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate)
 {
     (void)ctx;
@@ -88,6 +93,26 @@ double EXPORT(instructions)(void) { return cpu_instructions(s.cpu); }
 double EXPORT(guest_ms)(void) { return s.m->now / 1e6; }
 double EXPORT(idle_ms)(void) { return cpu_idle(s.cpu) / 1e6; }
 
-/* The card, for saving: blocks, and one 64 KiB chunk (NULL: zeros). */
-unsigned EXPORT(card_blocks)(void) { return s.m->card->blocks; }
+/* The card, for saving: the next 64 KiB chunk from `i` written to since it was
+ * last returned here, or -1; and a chunk's bytes. */
+int EXPORT(card_next_change)(unsigned i)
+{
+    struct sdcard *c = s.m->card;
+    for (; i < c->blocks / (SD_CHUNK / SD_BLOCK); i++)
+        if (c->written[i]) {
+            c->written[i] = 0;
+            return i;
+        }
+    return -1;
+}
 const uint8_t *EXPORT(card_chunk)(unsigned i) { return s.m->card->chunks[i]; }
+
+/* Before the first run: a chunk as it was saved. */
+void EXPORT(card_restore)(unsigned i, const uint8_t *p)
+{
+    struct sdcard *c = s.m->card;
+    for (unsigned b = 0; b < SD_CHUNK / SD_BLOCK; b++)
+        sdcard_write(c, i * (SD_CHUNK / SD_BLOCK) + b, p + b * SD_BLOCK);
+    if (i < c->blocks / (SD_CHUNK / SD_BLOCK))
+        c->written[i] = 0;
+}

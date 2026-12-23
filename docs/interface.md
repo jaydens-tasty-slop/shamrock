@@ -12,8 +12,9 @@ const emu = await createEmulator({ player, file: { name, bytes }, card,
 - `player`: `"yp3"`, `"yp3-t28m"` or `"ts28"`.
 - `file`: the build as downloaded (a release `.tar.xz`, or a dev build's file
   in the same format), a Uint8Array and its name. The emulator unpacks it.
-- `card`: an SD card image (Uint8Array), or null for the default: the build's
-  own card files plus the free test content.
+- `card`: what `saveCard()` returned earlier for the same file, all of it, the
+  newest of each `index`; or null for a fresh card: the build's own card files.
+  The same file always unpacks to the same card.
 - `onStatus({ stage, progress })`: text and 0..1 while loading.
 - `onExit({ reason })`: `"power off"`, or a crash or fault in words.
 - `onAudio(samples, rate)`: interleaved stereo Int16Array, any chunk size and
@@ -34,4 +35,5 @@ Methods:
   `idleMs` is guest time the firmware slept: instructions / (guestMs - idleMs)
   is its working speed.
 - `pause()`, `resume()`, `stop()`.
-- `saveCard()`: a promise of the card image as it is now.
+- `saveCard()`: a promise of what was written to the card since the last call:
+  `[{ index, bytes }]`, 64 KiB pieces. Often empty.

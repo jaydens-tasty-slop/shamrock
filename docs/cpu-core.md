@@ -1,0 +1,49 @@
+# Which CPU core
+
+The goal is about 56 M instructions/s in Safari on an iPhone 12: the YP3 at
+64 MHz. The order of preference was QEMU, then an existing embeddable core,
+then our own only if those measurably miss the goal or don't run there.
+
+## Measured
+
+2026-12-22 on a Ryzen 9 5950X shared with other jobs (load about 80). Millions
+of guest instructions per second of CPU time. Three loops: CRC (tight,
+arithmetic), FIR (loads and 64-bit multiplies), and calls through a table of
+small functions (branchy). `test/cputest.c` runs them on our core; the others
+ran the same loops on their own Cortex-M4 machine.
+
+| Core | CRC | FIR | Branchy |
+| --- | --- | --- | --- |
+| QEMU 11.1.4, native, its JIT | 1880 | 897 | 222 |
+| QEMU 11.1.4, native, its interpreter (TCI) | 55 | 36 | 30 |
+| zmu (Rust), native | 54 | 54 | 56 |
+| rsemu 0.0.4 (Rust), native | 6 | | |
+| Ours, native | 261 | 316 | 204 |
+| Ours, wasm in node 26 | 109 | 121 | 96 |
+
+rsemu's figure is for 60 M steps from the start of the CRC loop. No figure
+here is from the phone: nothing has run on it yet.
+
+## What rules each out
+
+- **QEMU's official wasm build** has only the interpreter. Natively that
+  already misses the goal, and wasm does not make it faster. We did not finish
+  a wasm build of it, so its real figure and its download size are not known.
+- **QEMU's wasm JIT** is not in a release: an experimental fork of QEMU 8.2
+  and an unmerged patch series. **Being measured.**
+- **Unicorn** is QEMU's translator as a library. A browser can't run its
+  native JIT, so in wasm it is the interpreter above. Not measured itself.
+- **zmu**: at the goal natively, on a processor faster than the phone's, before
+  wasm's cost.
+- **rsemu**: about a tenth of the goal natively. Its JIT is for other CPUs.
+
+## Ours
+
+`emu/cpu.c` and `emu/decode.c`: about 1,900 lines for ARMv7E-M without an FPU,
+which is what the YP3, T28M and TS28 builds use. shamrock.wasm, with the YP3's
+hardware and the package loader, is 94 KB (37 KB gzipped). It needs no threads.
+
+QEMU is still the reference: `test/cpu_vs_qemu.py` runs random instructions
+with random registers and flags on native QEMU and on ours and compares
+registers, flags and memory after each. 39,000 agree. Faults put into our core
+on purpose are caught. It doesn't cover exceptions, faults or timing.

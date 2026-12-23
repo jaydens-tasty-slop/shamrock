@@ -17,6 +17,7 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: shamrock PLAYER PACKAGE.tar.xz [card=MIB] [time=EPOCH]\n"
+        "                [add=/CARD/PATH=FILE]...\n"
         "       shamrock PLAYER flash=FLASH.bin [cardimg=CARD.img] [time=EPOCH]\n"
         "commands on stdin:\n"
         "  run MS            let guest time pass; answers the time and the state\n"
@@ -181,6 +182,7 @@ int main(int argc, char **argv)
     struct package p = { 0 };
     const char *error = NULL, *cardimg = NULL;
     unsigned card_mib = 1024;
+    bool adding = false;
     time_t clock_now = time(NULL);
     struct tm local = *localtime(&clock_now);
     int64_t epoch = clock_now + local.tm_gmtoff;
@@ -194,6 +196,8 @@ int main(int argc, char **argv)
             card_mib = atoi(argv[i] + 5);
         else if (!strncmp(argv[i], "cardimg=", 8))
             cardimg = argv[i] + 8;
+        else if (!strncmp(argv[i], "add=", 4) && strchr(argv[i] + 4, '='))
+            adding = true;
         else if (!strncmp(argv[i], "time=", 5))
             epoch = atoll(argv[i] + 5);
         else
@@ -221,6 +225,16 @@ int main(int argc, char **argv)
                                                  (uint64_t)card_mib << 20);
         package_feed(r, d, n);
         free(d);
+        for (int i = 3; adding && i < argc; i++) {
+            char *path = argv[i] + 4, *file;
+            if (strncmp(argv[i], "add=", 4))
+                continue;
+            file = strchr(path, '=');
+            *file++ = 0;
+            d = read_file(file, &n);
+            package_add(r, path, d, n);
+            free(d);
+        }
         error = package_end(r, &p);
     }
     if (!error)

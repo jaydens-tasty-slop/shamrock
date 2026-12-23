@@ -317,7 +317,7 @@ bool fat32_finish(struct fat32 *f)
         for (unsigned copy = 0; copy < 2; copy++)
             sdcard_write(f->card, RESERVED + copy * f->fat_blocks + i,
                          (const uint8_t *)f->fat + i * SD_BLOCK);
-    f->card->dirty = false;
+    memset(f->card->written, 0, f->card->blocks / (SD_CHUNK / SD_BLOCK));
     ok = f->ok;
     free_children(&f->root);
     free(f->fat);

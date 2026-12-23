@@ -224,6 +224,14 @@ const char *package_feed(struct package_reader *r, const uint8_t *data, size_t n
     return r->error;
 }
 
+const char *package_add(struct package_reader *r, const char *path, const uint8_t *data,
+                        size_t n)
+{
+    if (!r->error && (!fat32_add_file(r->fat, path) || !fat32_write(r->fat, data, n)))
+        r->error = "The card is full.";
+    return r->error;
+}
+
 const char *package_end(struct package_reader *r, struct package *out)
 {
     const char *error = r->error;

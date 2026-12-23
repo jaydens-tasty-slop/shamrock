@@ -33,7 +33,7 @@ export async function createEmulator({ player, file, card, onAudio, onStatus, on
           if (m.audio) onAudio(m.audio, m.rate);
           break;
         case 'exit': end(m.reason); break;
-        case 'card': saves.shift()?.(m.image); break;
+        case 'card': saves.shift()?.(m.changes); break;
       }
     };
     worker.postMessage({ type: 'start', player, file, card,

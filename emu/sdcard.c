@@ -14,6 +14,7 @@ struct sdcard *sdcard_new(uint64_t bytes)
     struct sdcard *c = calloc(1, sizeof *c);
     c->blocks = (uint32_t)(bytes >> 19 << 10);
     c->chunks = calloc(c->blocks / (SD_CHUNK / SD_BLOCK), sizeof *c->chunks);
+    c->written = calloc(c->blocks / (SD_CHUNK / SD_BLOCK), 1);
     return c;
 }
 
@@ -24,6 +25,7 @@ void sdcard_free(struct sdcard *c)
     for (uint32_t i = 0; i < c->blocks / (SD_CHUNK / SD_BLOCK); i++)
         free(c->chunks[i]);
     free(c->chunks);
+    free(c->written);
     free(c);
 }
 
@@ -55,7 +57,7 @@ bool sdcard_write(struct sdcard *c, uint32_t lba, const uint8_t *from)
     if (!*chunk && !(*chunk = calloc(1, SD_CHUNK)))
         return false;
     memcpy(*chunk + lba % PER_CHUNK * SD_BLOCK, from, SD_BLOCK);
-    c->dirty = true;
+    c->written[lba / PER_CHUNK] = 1;
     return true;
 }
 
