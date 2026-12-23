@@ -159,7 +159,7 @@ static uint32_t slow_read(struct cpu *c, uint32_t a, unsigned size)
 {
     struct machine *m = c->m;
     if (a - c->flash.base <= c->flash.size - size) {
-        c->left -= c->fetch * 2;
+        c->left -= (int64_t)c->fetch * 2;
         return get(c->flash.mem + (a - c->flash.base), size);
     }
     if (a - c->ram.base <= c->ram.size - size)
@@ -839,7 +839,16 @@ static void run_slice(struct cpu *c)
 #define SAVE()      (c->n = n, c->z = z, c->c = cy, c->v = v, c->left = left)
 #define LOAD()      (n = c->n, z = c->z, cy = c->c, v = c->v, left = c->left)
 #define NEXT        goto step
-#define JUMP(o)     do { next = (o); left -= 2; if (left <= 0) goto out; NEXT; } while (0)
+/* A taken branch refills the pipeline. In flash that is the rest of the word
+ * the branch ends in, the word fetched after it for nothing, and the target's
+ * whole word: an op's place is odd in a word's second half. */
+#define TAKEN(from, to) (fetch ? (int64_t)fetch * (2 + (((from) - g->ops) & 1) + \
+                                                   (((to) - g->ops) & 1)) : 2)
+#define JUMP(o)     do { struct op *to_ = (o); left -= TAKEN(next, to_); next = to_; \
+                         if (left <= 0) goto out; \
+                         NEXT; } while (0)
+/* From flash the CPU's own cycles pass while the next word is fetched. */
+#define COST(o)     (fetch ? (int64_t)fetch * (o)->len : (o)->cost)
 /* After a slow access: a fault undoes nothing, so it comes before the results. */
 #define AFTER_SLOW() do { left = c->left; if (c->fault) goto fault; \
                           if (c->leave) left_now = true; } while (0)
@@ -868,14 +877,14 @@ static void run_slice(struct cpu *c)
     step:
         op = next;
         next = op + op->len;
-        left -= op->cost + op->len * fetch;
+        left -= COST(op);
         count++;
         fn = op->fn;
         bool left_now = false;
     again:
         switch (fn) {
         case OP_DECODE:
-            left += op->cost + op->len * fetch;
+            left += COST(op);
             count--;
             if ((uint32_t)(op - g->ops) * 2 >= g->size) {
                 c->pc = PC_OF(op);
@@ -1302,13 +1311,15 @@ static void run_slice(struct cpu *c)
             return;
         }
         target &= ~1u;
-        left -= 2;
         if (target - g->base < g->size) {
-            next = &g->ops[(target - g->base) >> 1];
+            struct op *to = &g->ops[(target - g->base) >> 1];
+            left -= TAKEN(next, to);
+            next = to;
             if (left_now || left <= 0)
                 goto out;
             NEXT;
         }
+        left -= TAKEN(next, next);
         if (left_now || left <= 0) {
             c->pc = target;
             SAVE();

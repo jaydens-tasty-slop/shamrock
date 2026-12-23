@@ -68,10 +68,11 @@ static void clocks(struct sl6801 *s)
     s->m.cpu_hz = (cpu & 3) == 1 ? pll_hz / (((cpu >> 2) & 0xf) + 1) : 24000000u;
     uint32_t nor_hz = ((nor >> 4) & 3) == 3 ? pll_hz : 288000000u;
     nor_hz /= ((nor >> 8) & 0xf) + 1;
-    /* clocks per 32-bit fetch: 28 measured with quad reads; 8 command + 24
-     * address + 32 data and the gaps with single ones */
-    uint32_t clocks = (s->nor[0x20 / 4] & 0xff) == 0xeb ? 28 : 72;
-    s->m.flash_fetch_ns = clocks * 1000u / (nor_hz / 1000000u);
+    /* clocks per 32-bit fetch: 35 with quad reads, measured on a player
+     * (test/flashtime.c), and 74 with single ones (a CRC over flash timed both
+     * ways) */
+    uint32_t clocks = (s->nor[0x20 / 4] & 0xff) == 0xeb ? 35 : 74;
+    s->m.flash_fetch_ns = (uint32_t)(clocks * 1000000000ull / nor_hz);
     s->m.clock_changed = true;
 }
 

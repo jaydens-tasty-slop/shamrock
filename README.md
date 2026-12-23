@@ -20,8 +20,12 @@ Not tested yet: any iPhone, Safari or Firefox, and the sound against a recording
 of a real player.
 
 Not there: the radio, the microphone (it records silence), Bluetooth and USB.
-Speeds are roughly the player's, not exact, so don't use it to measure how fast
-the firmware is.
+Speeds are close to the player's, not exact, so don't use it to measure how fast
+the firmware is. Eleven functions that run from flash take within 3% of the
+time they take on a YP3-T28M (`test/flashtime.c`); reading data from flash is
+charged 6% too much. The card, the display and code in RAM with other memory
+traffic haven't been compared, and one build that stuttered with MP3 on a player
+plays it cleanly here.
 
 It contains no manufacturer's firmware and no boot ROM. It starts the Rockbox
 image the way the boot loader would, and models only the hardware Rockbox's

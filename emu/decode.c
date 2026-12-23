@@ -708,6 +708,8 @@ void decode_op(struct op *o, uint32_t pc, uint16_t h, uint16_t h2, bool in_it)
     } else {
         thumb16(o, pc, h, in_it);
     }
-    if (o->fn >= OP_L32_I && o->fn <= OP_LPC_W)
+    /* a store's data goes out while the next instruction runs */
+    if (o->fn >= OP_L32_I && o->fn <= OP_LPC_W &&
+        !(o->fn >= OP_S32_I && o->fn <= OP_S8_W))
         o->cost = 2;
 }

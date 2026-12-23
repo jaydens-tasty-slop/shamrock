@@ -61,7 +61,7 @@ def tap(x: int, y: int) -> list[str]:
 # From switching on to the list of the card's files with the test file in it, and
 # what plays it: past the welcome screen, home, Files.
 FILES = {"yp3": (["run 7000", *press("up", "left"), *press("select")], press("select")),
-         "yp3-t28m": (["run 12000", *tap(90, 36), "run 3000", *tap(120, 75)], tap(120, 75))}
+         "yp3-t28m": (["run 18000", *tap(90, 36), "run 3000", *tap(120, 75)], tap(120, 75))}
 
 
 def play(player: str, package: str, file: Path, out: Path) -> str:
