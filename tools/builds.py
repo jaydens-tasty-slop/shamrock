@@ -8,7 +8,8 @@ web/builds/ (docs/interface.md).
 
 Packages of one version (their MANIFEST's) are one build. A dev build needs
 the archive of the exact source it was built from, which is published beside
-it. Only the newest DEV_KEEP dev builds stay."""
+it. The page starts with a small copy of each package (tools/slim.py) and
+offers the full one. Only the newest DEV_KEEP dev builds stay."""
 
 import argparse
 import datetime
@@ -16,6 +17,8 @@ import json
 import shutil
 import tarfile
 from pathlib import Path
+
+from slim import slim
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 LIST = WEB / "builds.json"
@@ -69,8 +72,13 @@ def add(args: argparse.Namespace) -> None:
             build = {"id": version, "title": args.title or f"Rockbox {version.split('-')[0]}",
                      "date": date, "kind": kind, "source": source, "files": {}}
             builds.append(build)
-        build["files"][target] = {"url": f"builds/{version}/{package.name}",
-                                  "size": package.stat().st_size}
+        quick = folder / package.name.replace(".tar.xz", "-quick.tar.xz")
+        build["files"][target] = {
+            "url": f"builds/{version}/{quick.name}",
+            "size": slim(package, quick),
+            "full": {"url": f"builds/{version}/{package.name}",
+                     "size": package.stat().st_size},
+        }
         print(f"{kind} {version}: {target}")
     builds.sort(key=lambda b: b["date"], reverse=True)
     save(builds)

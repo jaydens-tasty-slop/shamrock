@@ -13,10 +13,13 @@
 <body>
 <header>
   <button id="open-picker" type="button" aria-haspopup="dialog"><span id="build-name">Shamrock</span><small id="build-sub">Pick a build</small></button>
+  <span id="early">Early test</span>
+  <button id="speed-test" type="button">Speed test</button>
   <output id="speed" aria-live="off"></output>
   <button id="pause" type="button" hidden aria-label="Pause">⏸</button>
 </header>
 <p id="dev-note" hidden>Dev build: emulator only, don't flash it.</p>
+<p id="card-note" hidden></p>
 <main id="player">
   <div id="bezel">
     <canvas id="screen"></canvas>
@@ -33,7 +36,19 @@
   <h2>Dev builds</h2><p class="warn">Emulator only, don't flash these.</p><ul id="list-dev"></ul>
   <h2>Your own</h2>
   <label class="file">Open a file<input id="file" type="file"></label>
-  <p class="fine">It stays on this device. Shamrock is unofficial and isn't part of the Rockbox project.</p>
+  <p class="fine">It stays on this device.</p>
+  <h2>The player's card</h2>
+  <p class="fine">Settings, scores and saved places are kept in this browser, separately for each build.</p>
+  <button type="button" id="reset-card" class="wide-button">Reset the card</button>
+  <p class="fine">Shamrock is unofficial and isn't part of the Rockbox project.</p>
+</dialog>
+<dialog id="speed-dialog" aria-labelledby="speed-title">
+  <div class="sheet-head"><h1 id="speed-title">Shamrock speed test</h1><button type="button" id="close-speed" aria-label="Close">✕</button></div>
+  <p id="speed-verdict" role="status"></p>
+  <div id="speed-rows"></div>
+  <p class="fine">Million instructions a second. The goal, the line in the middle, is 56.</p>
+  <p id="speed-where"></p>
+  <button type="button" id="speed-again" class="wide-button">Test again</button>
 </dialog>
 <noscript>Shamrock needs JavaScript.</noscript>
 <script type="module" src="app.js"></script>

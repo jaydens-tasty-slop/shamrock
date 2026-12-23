@@ -58,9 +58,14 @@ export async function createEmulator({ player, file, onAudio, onStatus, onExit }
     key(name, down) { down ? keys.add(name) : keys.delete(name); },
     touch(id, x, y, down) { down ? touches.set(id, [x, y]) : touches.delete(id); },
     stats: () => ({ instructions: ms * 56000, guestMs: ms, idleMs: 0, underruns: 0 }),
-    saveCard: async () => new Uint8Array(512),
+    saveCard: async () => [],
     pause() { running = false; },
     resume() { running = true; },
     stop() { clearInterval(timer); onExit({ reason: 'stopped' }); },
   };
+}
+
+export async function speedTest() {
+  await new Promise(r => setTimeout(r, 300));
+  return { arithmetic: 81, filter: 58, branches: 43 };
 }

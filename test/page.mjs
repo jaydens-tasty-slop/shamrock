@@ -2,57 +2,16 @@
 // emulator: node test/page.mjs [screenshot folder]. No packages needed.
 // The parts run at the same time, each in its own browser.
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:http';
-import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 
-const WEB = path.resolve(import.meta.dirname, '../web'), OUT = process.argv[2] || '', PART = process.argv[3];
+const OUT = process.argv[2] || '', PART = process.argv[3];
 if (!PART) {
-  const codes = await Promise.all(['layout', 'input', 'touch', 'picker', 'wide'].map(p => new Promise(done =>
+  const codes = await Promise.all(['layout', 'input', 'touch', 'picker', 'wide', 'speed'].map(p => new Promise(done =>
     spawn(process.execPath, [import.meta.filename, OUT, p], { stdio: 'inherit' }).on('exit', done))));
   process.exit(codes.some(c => c) ? 1 : 0);
 }
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
-let pageLoads = 0;
-const srv = createServer(async (q, r) => {
-  const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
-  if (p === '/sub/') pageLoads++;
-  try {
-    const f = path.join(WEB, p.replace(/^\/sub/, '').replace(/\/$/, '/index.html'));
-    const body = await readFile(f);
-    r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }).end(body);
-  } catch { r.writeHead(404).end(); }
-}).listen(0, '127.0.0.1');
-await new Promise(r => srv.on('listening', r));
-const BASE = `http://127.0.0.1:${srv.address().port}/sub/`;     // under a folder, as a Pages project site could be
-const prof = await mkdtemp(path.join(tmpdir(), 'shamrock-'));
-const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${prof}`, 'about:blank']);
-const wsUrl = await new Promise(r => { let s = ''; chrome.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) r(m[0]); }); });
-const ws = new WebSocket(wsUrl); await new Promise(r => ws.onopen = r);
-let id = 0, session; const waiting = new Map(), errors = [];
-ws.onmessage = ({ data }) => {
-  const m = JSON.parse(data);
-  if (m.id) { const [ok, no] = waiting.get(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); }
-  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description);
-  if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) errors.push(m.params.args.map(a => a.value ?? a.description).join(' '));
-};
-const cdp = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params, sessionId: session })); });
-const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
-session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId;
-await cdp('Page.enable'); await cdp('Runtime.enable');
-const js = async e => { const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description); return r.result.value; };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const until = async (e, what) => { for (let i = 0; i < 100; i++) { if (await js(e).catch(() => 0)) return; await sleep(50); } throw new Error('timed out: ' + what); };
-let failed = 0;
-const check = (what, ok, got = '') => { if (!ok) failed++; console.log(`${PART}: ${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ' ' + JSON.stringify(got)}`); };
-const size = (width, height, deviceScaleFactor, mobile) => Promise.all([cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile }), cdp('Emulation.setTouchEmulationEnabled', { enabled: mobile, maxTouchPoints: 5 })]);
-const shot = async name => { if (OUT) await writeFile(path.join(OUT, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); };
-const go = async q => { await cdp('Page.navigate', { url: BASE + q }); await sleep(300); await until(`crossOriginIsolated && !document.getElementById('start').hidden && document.getElementById('start-title').textContent !== ''&& document.getElementById('build-sub').textContent.length > 0 && document.getElementById('controls').children.length > 0`, 'page ready ' + q); };
-const at = (sel, fx = .5, fy = .5) => js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return {x:r.x+r.width*${fx},y:r.y+r.height*${fy}}})()`);
-const touch = (type, ...pts) => cdp('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, i) => ({ id: i, ...p })) });
-const tap = async sel => { await touch('touchStart', await at(sel)); await touch('touchEnd'); await sleep(80); };
-const log = () => js('window.__log.splice(0).join(" ")');
+const { browser, errors, cdp, js, sleep, until, check, size, shot, go, at, touch, tap, finish } = await import('./browser.mjs');
+// Keys stay down for a while even after a quick tap, so wait for them to go up.
+const log = async () => { await sleep(120); return js('window.__log.splice(0).join(" ")'); };
 // Records what the page sends to the emulator, through the fake's own keys.
 const spy = `(async()=>{window.__log=[];const S=Set.prototype,a=S.add,d=S.delete;const N=['up','down','left','right','select','power','volup','voldown','menu','back','play'];
  S.add=function(k){if(N.includes(k)&&!this.has(k))__log.push('+'+k);return a.call(this,k)};S.delete=function(k){if(N.includes(k)&&this.has(k))__log.push('-'+k);return d.call(this,k)};
@@ -63,8 +22,8 @@ try {
   await size(390, 844, 3, true);
   if (PART === 'layout') {
   await go('?fake');
-  check('first visit reloads exactly once', pageLoads === 2, pageLoads);
-  await go('?fake'); check('later visits do not reload', pageLoads === 3, pageLoads);
+  check('first visit reloads exactly once', browser.pageLoads === 2, browser.pageLoads);
+  await go('?fake'); check('later visits do not reload', browser.pageLoads === 3, browser.pageLoads);
 
   // 844 is the whole screen; about 664 is left inside Safari's bars.
   for (const h of [844, 664])
@@ -124,12 +83,25 @@ try {
   check('open a file', await js(`document.getElementById('build-sub').textContent==='mine.tar.xz'`));
 
   }
+  if (PART === 'speed') {
+  for (const h of [844, 664]) {
+    await size(390, h, 3, true); await go('?fake');
+    check(`${h}: says it is an early test`, await js(`document.getElementById('early').getBoundingClientRect().width > 0`));
+    await tap('#speed-test'); await until(`document.querySelectorAll('.result').length === 3`, 'results'); await sleep(100);
+    check(`${h}: the result fits on the screen`, await js(`(()=>{const d=document.getElementById('speed-dialog'),r=d.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&d.scrollHeight<=d.clientHeight+1})()`));
+    const text = await js(`document.getElementById('speed-dialog').innerText`);
+    check(`${h}: three numbers and the browser`, ['81', '58', '43', '77%', 'Chrome'].every(s => text.includes(s)), text);
+    await shot('speed-' + h);
+  }
+  await js(`document.getElementById('close-speed').click()`);
+  const names = await js(`(async()=>{const m=await import('./speed-test.js');return m.browserName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1')})()`);
+  check('an iPhone is named', names === 'Safari 26.1, iOS 18.6', names);
+  }
   if (PART === 'wide') {
   await size(844, 390, 3, true); await go('?fake&player=yp3'); await sleep(200); let g = await geometry();
   check('phone on its side fits', Math.abs(g.scale - Math.round(g.scale)) < .001 && !g.scroll && g.bottom >= 0, g); await tap('#start'); await sleep(700); await shot('landscape');
   for (const p of ['yp3', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p); }
   }
   check('no errors in the console', !errors.length, errors);
-} catch (e) { failed++; console.log('FAIL', e, errors); }
-chrome.kill(); srv.close(); srv.closeAllConnections(); await new Promise(r => chrome.on('exit', r)); await rm(prof, { recursive: true, force: true, maxRetries: 5 });
-console.log(`${PART}: ` + (failed ? `${failed} failed` : 'all passed')); process.exit(failed ? 1 : 0);
+} catch (e) { browser.failed++; console.log('FAIL', e, errors); }
+await finish();

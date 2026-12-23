@@ -42,3 +42,10 @@ The module also exports `speedTest()`: how fast the CPU core runs in this
 browser, `{ arithmetic, filter, branches }` in millions of instructions a
 second, after about 6 s. The YP3 at 64 MHz needs about 56. Pause a running
 player first.
+
+## Build list
+
+`web/builds.json`, written by `tools/builds.py`: `{ builds: [{ id, title, date,
+kind, source, files }] }`. `files` has one entry per player, `{ url, size,
+full: { url, size } }`: the page starts with the small package at `url`
+(`tools/slim.py`) and offers `full`.

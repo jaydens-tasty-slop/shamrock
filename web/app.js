@@ -1,5 +1,7 @@
 import { PLAYERS } from './players.js';
 import { isolate } from './isolate.js';
+import { openSpeedTest } from './speed-test.js';
+import { CardKeeper, cardName, loadCard } from './card.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -11,8 +13,8 @@ const EMULATOR = params.has('fake') ? './fake/emulator.js' : './emu/emulator.js'
 const LIST = new URL(params.has('fake') ? 'fake/builds.json' : 'builds.json', location.href);
 
 let builds = [];
-let current = null;     // { playerId, build?, file? }
-let emu = null, starting = false, paused = false;
+let current = null;     // { playerId, build?, full?, file? }
+let emu = null, keeper = null, starting = false, paused = false;
 
 // ---- Screen ----------------------------------------------------------------
 
@@ -51,7 +53,7 @@ function draw({ width, height, pixels, brightness }) {
   }
   for (let i = 0; i < rgba.length; i++) rgba[i] = LUT[pixels[i]];
   ctx.putImageData(image, 0, 0);
-  canvas.style.opacity = brightness === undefined ? '' : brightness && 0.3 + 0.7 * brightness;   // a dim backlight still reads
+  canvas.style.opacity = brightness === undefined ? '' : brightness ** 0.25;    // a dim panel still reads well
 }
 
 let shown = 0;
@@ -62,6 +64,14 @@ function loop() {
   }
   requestAnimationFrame(loop);
 }
+
+$('speed-test').addEventListener('click', async () => {
+  setPaused(true);
+  const { speedTest } = await import(EMULATOR);
+  openSpeedTest(speedTest);
+});
+// The speed takes the place of the test's button while a player runs.
+const showRunning = on => { $('pause').hidden = !on; $('speed-test').hidden = on; };
 
 // ---- Speed -----------------------------------------------------------------
 
@@ -102,6 +112,37 @@ function onAudio(samples, rate) {
 
 // ---- Keys ------------------------------------------------------------------
 
+// A quick tap can be over before the firmware looks at its keys, so everything
+// pressed stays down at least this long.
+const SHORTEST_PRESS = 80;
+const presses = new Map();      // what is down -> { since, letGo, timer }
+function pressed(what, letGo) {
+  const before = presses.get(what);
+  if (before) { clearTimeout(before.timer); before.letGo(); }
+  presses.set(what, { since: performance.now(), letGo });
+}
+function released(what) {
+  const p = presses.get(what);
+  if (!p) return;
+  const end = () => { presses.delete(what); p.letGo(); };
+  const left = p.since + SHORTEST_PRESS - performance.now();
+  if (left > 0) p.timer = setTimeout(end, left); else end();
+}
+function keyDown(name) {
+  const e = emu;
+  if (!e) return;
+  pressed('key ' + name, () => e.key(name, false));
+  e.key(name, true);
+}
+const keyUp = name => released('key ' + name);
+function touchDown([slot, x, y]) {
+  const e = emu, touch = [slot, x, y];
+  pressed('touch ' + slot, () => e.touch(...touch, false));
+  e.touch(slot, x, y, true);
+  return touch;                 // its place is updated as the finger moves
+}
+const touchUp = touch => released('touch ' + touch[0]);
+
 // Several fingers, keyboard keys and combos can hold one key: it goes up when
 // the last of them lets go.
 const holders = new Map();      // key name -> Set of who holds it
@@ -109,20 +150,20 @@ function hold(who, names) {
   for (const [name, set] of holders)
     if (set.has(who) && !names.includes(name)) {
       set.delete(who);
-      if (!set.size) { holders.delete(name); emu?.key(name, false); }
+      if (!set.size) { holders.delete(name); keyUp(name); }
     }
   for (const name of names) {
     let set = holders.get(name);
-    if (!set) { holders.set(name, set = new Set()); emu?.key(name, true); }
+    if (!set) { holders.set(name, set = new Set()); keyDown(name); }
     set.add(who);
   }
   for (const el of document.querySelectorAll('[data-key]')) el.classList.toggle('down', holders.has(el.dataset.key));
 }
 const touches = new Map();      // pointerId -> [slot, x, y]
 function releaseAll() {
-  for (const name of holders.keys()) emu?.key(name, false);
+  for (const name of holders.keys()) keyUp(name);
   holders.clear();
-  for (const [slot, x, y] of touches.values()) emu?.touch(slot, x, y, false);
+  for (const t of touches.values()) touchUp(t);
   touches.clear();
   for (const el of document.querySelectorAll('.down')) el.classList.remove('down');
 }
@@ -195,7 +236,7 @@ function buildControls(p) {
   }
 }
 
-const typing = e => $('picker').open || e.metaKey || e.ctrlKey || e.altKey;
+const typing = e => document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey;
 addEventListener('keydown', e => {
   const names = current && PLAYERS[current.playerId].keyboard[e.code];
   if (!emu || paused || typing(e) || !names) return;
@@ -218,8 +259,7 @@ canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
   canvas.setPointerCapture(e.pointerId);
   const [x, y] = point(e);
-  touches.set(e.pointerId, [slot, x, y]);
-  emu.touch(slot, x, y, true);
+  touches.set(e.pointerId, touchDown([slot, x, y]));
 });
 canvas.addEventListener('pointermove', e => {
   const t = touches.get(e.pointerId);
@@ -232,7 +272,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     const t = touches.get(e.pointerId);
     if (!t) return;
     touches.delete(e.pointerId);
-    emu?.touch(t[0], t[1], t[2], false);
+    touchUp(t);
   });
 
 // Safari ignores maximum-scale and some of touch-action: stop its pinch,
@@ -252,8 +292,17 @@ function overlay(title, sub = '', { error = false, progress = null } = {}) {
   if (progress !== null) $('progress').value = progress;
 }
 
+const MB = bytes => (bytes / 1e6).toFixed(1);
+
+// The last build is kept, so opening the page again doesn't download it again.
 async function download({ url, size }, onProgress) {
-  const res = await fetch(new URL(url, LIST));
+  const address = new URL(url, LIST), name = url.split('/').pop();
+  const kept = await self.caches?.open('builds').catch(() => null);
+  const entry = `${address}?size=${size}`;
+  const have = await kept?.match(entry);
+  if (have) return { name, bytes: new Uint8Array(await have.arrayBuffer()) };
+
+  const res = await fetch(address);
   if (!res.ok) throw new Error(`Couldn't download the build (${res.status}).`);
   const reader = res.body.getReader(), parts = [];
   let got = 0;
@@ -261,13 +310,22 @@ async function download({ url, size }, onProgress) {
     const { done, value } = await reader.read();
     if (done) break;
     parts.push(value); got += value.length;
-    onProgress(size ? Math.min(1, got / size) : 0);
+    onProgress(got);
   }
-  const bytes = new Uint8Array(got);
-  let at = 0;
-  for (const p of parts) { bytes.set(p, at); at += p.length; }
-  return { name: url.split('/').pop(), bytes };
+  if (got !== size) throw new Error("The download was cut short.");
+  const all = new Blob(parts);
+  if (kept) {
+    for (const old of await kept.keys()) await kept.delete(old);
+    await kept.put(entry, new Response(all)).catch(() => {});   // no room: download it next time
+  }
+  return { name, bytes: new Uint8Array(await all.arrayBuffer()) };
 }
+
+// What to download: the small package, or everything if that was asked for.
+const packageOf = ({ build, playerId, full }) => {
+  const f = build.files[playerId];
+  return full && f.full || f;
+};
 
 async function start() {
   if (starting || !current) return;
@@ -279,18 +337,27 @@ async function start() {
   const live = () => job === current;
   try {
     overlay('Loading', '', { progress: 0 });
-    const file = job.file || await download(job.build.files[job.playerId], p => live() && overlay('Loading', 'Downloading', { progress: p }));
+    note('');
+    const from = job.build && packageOf(job);
+    const file = job.file || await download(from, got => live() &&
+      overlay('Loading', `Downloading, ${MB(got)} of ${MB(from.size)} MB`, { progress: got / from.size }));
     if (!live()) return;
+    await letGo;                // the last player's card is still being saved
+    const name = await cardName(job.playerId, file.bytes);
+    const card = await loadCard(name).catch(e => { console.warn('No kept card:', e); return null; });
     const { createEmulator } = await import(EMULATOR);
     const e = await createEmulator({
-      player: job.playerId, file, card: null,
+      player: job.playerId, file, card,
       onAudio: (s, r) => live() && !paused && onAudio(s, r),
       onStatus: s => live() && !emu && overlay('Loading', s.stage, { progress: s.progress ?? 0 }),
       onExit: ({ reason }) => live() && ended(reason),
     });
     if (!live()) { e.stop(); return; }
     emu = e;
-    $('pause').hidden = false;
+    const k = await CardKeeper.start(name, e, why => { if (live()) note(why); });
+    if (emu !== e) { k.stop({ keep: false }); return; }     // it was stopped meanwhile
+    keeper = k;
+    showRunning(true);
     overlay(null);
     if (document.hidden) setPaused(true);
   } catch (err) {
@@ -302,10 +369,23 @@ async function start() {
   }
 }
 
+// Saves the card and stops the emulator. letGo resolves when that is done.
+let letGo = Promise.resolve();
+function stopPlayer() {
+  const e = emu, k = keeper;
+  emu = null; keeper = null; paused = false;
+  if (e) letGo = (async () => { await k?.stop(); e.stop(); })();
+}
+
+function note(text) {
+  $('card-note').textContent = text;
+  $('card-note').hidden = !text;
+}
+
 function ended(reason) {
   releaseAll();
-  emu = null; paused = false;
-  $('pause').hidden = true; $('speed').textContent = '';
+  stopPlayer();
+  showRunning(false); $('speed').textContent = '';
   overlay('The player stopped', `${reason}. Tap to start it again.`);
 }
 
@@ -314,38 +394,41 @@ function setPaused(on) {
   releaseAll();
   paused = on;
   on ? emu.pause() : emu.resume();
+  if (on) keeper?.save();
   node?.port.postMessage({ flush: true });
-  $('pause').hidden = on;
+  showRunning(!on);
   if (on) { $('speed').textContent = ''; overlay('Paused', 'Tap to go on'); } else overlay(null);
 }
 
 function ready() {
   const p = PLAYERS[current.playerId];
-  overlay('Tap to start', `${p.title}, with sound`);
+  const size = current.build ? `, ${MB(packageOf(current).size)} MB` : '';
+  overlay('Tap to start', `${p.title}, with sound${size}`);
 }
 
 // ---- Picking a build -------------------------------------------------------
 
-const linkTo = (build, playerId) => {
+const linkTo = (build, playerId, full) => {
   const q = new URLSearchParams({ build: build.id, player: playerId });
+  if (full) q.set('full', '');
   if (params.has('fake')) q.set('fake', '');
   return '?' + q;
 };
 
 function choose(next, { push = true } = {}) {
   releaseAll();
-  const old = emu;
-  current = next; emu = null; paused = false;
-  old?.stop();
+  current = next;
+  stopPlayer();
+  note('');
   node?.port.postMessage({ flush: true });
   const p = PLAYERS[next.playerId], b = next.build;
-  if (b && push) history.replaceState(null, '', linkTo(b, next.playerId));
+  if (b && push) history.replaceState(null, '', linkTo(b, next.playerId, next.full));
   if (next.file && push) history.replaceState(null, '', location.pathname + (params.has('fake') ? '?fake' : ''));
   $('build-name').textContent = p.title;
   $('build-sub').textContent = b ? `${b.title} · ${b.date}` : next.file ? next.file.name : 'Pick a build';
   $('dev-note').hidden = b?.kind !== 'dev';
   $('help').textContent = p.help;
-  $('pause').hidden = true; $('speed').textContent = '';
+  showRunning(false); $('speed').textContent = '';
   document.body.style.setProperty('--body', p.body.color);
   document.body.style.setProperty('--edge', p.body.edge);
   document.body.style.setProperty('--radius', p.body.radius + 'px');
@@ -355,6 +438,20 @@ function choose(next, { push = true } = {}) {
   fitScreen();
   b || next.file ? ready() : overlay('Pick a build', `None listed for the ${p.title} yet`);
   renderPicker();
+}
+
+function buildLink(build, playerId, full, title, detail) {
+  const a = document.createElement('a'), t = document.createElement('b'), s = document.createElement('small');
+  a.href = linkTo(build, playerId, full);
+  if (build === current.build && full === !!current.full) a.setAttribute('aria-current', 'true');
+  if (full) a.className = 'full';
+  t.textContent = title; s.textContent = detail;
+  a.append(t, s);
+  a.addEventListener('click', e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault(); choose({ playerId, build, full }); $('picker').close();
+  });
+  return a;
 }
 
 function renderPicker() {
@@ -374,22 +471,14 @@ function renderPicker() {
   for (const kind of ['release', 'dev']) {
     const list = $('list-' + kind), rows = builds.filter(b => b.kind === kind && b.files[id]);
     list.replaceChildren(...rows.map(b => {
-      const li = document.createElement('li'), a = document.createElement('a'), t = document.createElement('b'), s = document.createElement('small');
-      a.href = linkTo(b, id);
-      if (b === current.build) a.setAttribute('aria-current', 'true');
-      t.textContent = b.title;
-      s.textContent = `${b.date} · ${(b.files[id].size / 1048576).toFixed(1)} MB`;
-      a.append(t, s);
-      a.addEventListener('click', e => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault(); choose({ playerId: id, build: b }); $('picker').close();
-      });
-      li.append(a);
+      const li = document.createElement('li'), f = b.files[id];
+      li.append(buildLink(b, id, false, b.title, `${b.date} · ${MB(f.size)} MB`));
       if (b.source && /^https:/.test(b.source)) {
         const src = document.createElement('a');
         src.className = 'src'; src.href = b.source; src.textContent = 'Source'; src.target = '_blank'; src.rel = 'noopener';
         li.append(src);
       }
+      if (f.full) li.append(buildLink(b, id, true, 'With everything', `All fonts and game music · ${MB(f.full.size)} MB`));
       return li;
     }));
     if (!rows.length) {
@@ -399,7 +488,28 @@ function renderPicker() {
   }
 }
 
-$('open-picker').addEventListener('click', () => { setPaused(true); $('picker').showModal(); });
+$('open-picker').addEventListener('click', () => { setPaused(true); askReset(false); $('picker').showModal(); });
+
+// Asks once more on the button itself: resetting can't be undone.
+let resetAsked = false;
+function askReset(asked) {
+  resetAsked = asked;
+  $('reset-card').disabled = !keeper?.release;     // not another tab's card
+  $('reset-card').textContent = asked ? 'Tap again to erase your changes' : 'Reset the card';
+}
+$('reset-card').addEventListener('click', async () => {
+  if (!resetAsked) { askReset(true); return; }
+  const k = keeper, e = emu, same = current;
+  emu = keeper = null; paused = false;
+  letGo = (async () => { try { await k.reset(); } finally { e.stop(); } })();
+  let failed = false;
+  await letGo.catch(err => { failed = true; console.warn('The card was not reset:', err); });
+  letGo = Promise.resolve();
+  if (current !== same) return;
+  choose({ ...same });
+  if (failed) note("The card couldn't be reset.");
+  $('picker').close();
+});
 $('close-picker').addEventListener('click', () => $('picker').close());
 $('picker').addEventListener('click', e => { if (e.target === $('picker')) $('picker').close(); });
 $('file').addEventListener('change', async e => {
@@ -432,7 +542,7 @@ let playerId = params.get('player');
 if (!Object.hasOwn(PLAYERS, playerId ?? '')) playerId = wanted ? Object.keys(wanted.files)[0] : 'yp3';
 const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : builds.find(b => b.kind === 'release' && b.files[playerId]) ?? builds.find(b => b.files[playerId]);
 const missing = params.get('build') && !wanted;
-choose({ playerId, build: missing ? undefined : build }, { push: false });
+choose({ playerId, build: missing ? undefined : build, full: params.has('full') }, { push: false });
 if (listError) overlay('No list of builds', listError, { error: true });
 else if (missing) overlay('That build is gone', 'Only the newest dev builds are kept. Tap to pick another.', { error: true });
 requestAnimationFrame(loop);
