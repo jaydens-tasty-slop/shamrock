@@ -26,13 +26,15 @@ function fitScreen() {
   const player = $('player'), box = player.getBoundingClientRect(), css = getComputedStyle(player);
   const desktop = matchMedia('(min-width: 700px) and (min-height: 600px)').matches;
   const row = css.flexDirection === 'row', controls = $('controls').getBoundingClientRect();
+  const beside = row ? controls.width + 28 : 0, below = row ? 0 : controls.height;
   let w, h;
   if (desktop) {
-    w = innerWidth - 80;
-    h = innerHeight - controls.height - $('help').offsetHeight - document.querySelector('header').offsetHeight - 120;
+    w = innerWidth - 80 - beside;
+    h = innerHeight - below - $('dev-note').offsetHeight - document.querySelector('header').offsetHeight -
+        $('help').offsetHeight - (row ? 76 : 98);          // the body's padding, the gap, the help's margin
   } else {
-    w = box.width - 8 - (row ? controls.width + 28 : 0);
-    h = box.height - 16 - (row ? 0 : controls.height + 8);
+    w = box.width - 8 - beside;
+    h = box.height - 16 - (row ? 0 : below + 8);
   }
   const k = Math.max(1, Math.floor(Math.min(w * dpr / width, h * dpr / height)));
   canvas.style.width = `${width * k / dpr}px`;
@@ -432,8 +434,11 @@ function choose(next, { push = true } = {}) {
   if (next.file && push) history.replaceState(null, '', location.pathname + (params.has('fake') ? '?fake' : ''));
   $('build-name').textContent = p.title;
   $('build-sub').textContent = b ? `${b.date} · ${b.title}` : next.file ? next.file.name : 'Pick a build';
-  $('dev-note').hidden = b?.kind !== 'dev';
-  $('dev-note').textContent = `${b?.commit ? madeFrom(b) : 'Dev build'}: emulator only, don't flash it`;
+  const notes = [];
+  if (p.status) notes.push(`${p.title}: ${p.status}`);
+  if (b?.kind === 'dev') notes.push(`${b.commit ? madeFrom(b) : 'Dev build'}: emulator only, don't flash it`);
+  $('dev-note').hidden = !notes.length;
+  $('dev-note').textContent = notes.join('. ');
   $('help').textContent = p.help;
   showRunning(false); $('speed').textContent = '';
   document.body.style.setProperty('--body', p.body.color);

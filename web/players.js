@@ -6,6 +6,7 @@
 // left / right: rows of side keys, shown under the screen.
 // combos: one-tap buttons for key chords, or for a long hold (hold: ms).
 // keyboard: KeyboardEvent.code -> key names.
+// status: what the page says about the player's Rockbox, unless it is released.
 // shortestPress: ms a tapped key stays down, for firmware that looks less often.
 // realMips: full speed in million instructions/s, if measured, for "% of real".
 
@@ -43,6 +44,7 @@ export const PLAYERS = {
   },
   'yp4': {
     title: 'YP4',
+    status: 'in development, not released',
     screen: { width: 240, height: 296 },
     touch: false,
     body: { color: '#23262b', edge: '#4c525c', radius: 24 },
@@ -63,6 +65,7 @@ export const PLAYERS = {
   },
   'm7': {
     title: 'M7',
+    status: 'in development, not released',
     screen: { width: 128, height: 160 },
     touch: false,
     body: { color: '#33373c', edge: '#6a7078', radius: 18 },

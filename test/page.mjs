@@ -78,6 +78,12 @@ try {
   await js(`document.querySelector('#list-dev a').click()`); await sleep(100);
   check('a dev build shows its warning and its link', await js(`!document.getElementById('dev-note').hidden && location.search.includes('build=test-dev') && location.search.includes('player=yp3')`), await js('location.search'));
 
+  const noteOf = async q => { await go(q); return js(`(n => n.hidden ? '' : n.textContent)(document.getElementById('dev-note'))`); };
+  for (const p of ['YP4', 'M7']) {
+    const note = await noteOf('?fake&player=' + p.toLowerCase());
+    check(`${p}: the page says it isn't released`, note.startsWith(p + ': in development, not released. '), note);
+  }
+  check('a released player has no such note', await noteOf('?fake&player=yp3') === '');
   await go('?fake&build=nope'); check('a removed build says so', await js(`document.getElementById('start-title').textContent==='That build is gone'`));
   await go('?fake&build=__proto__&player=constructor'); check('odd links are harmless', await js(`document.getElementById('build-name').textContent==='YP3'`));
   await js(`(()=>{const d=new DataTransfer();d.items.add(new File(['x'],'mine.tar.xz'));const i=document.getElementById('file');i.files=d.files;i.dispatchEvent(new Event('change'))})()`); await sleep(150);
@@ -106,7 +112,7 @@ try {
   if (PART === 'wide') {
   await size(844, 390, 3, true); await go('?fake&player=yp3'); await sleep(200); let g = await geometry();
   check('phone on its side fits', Math.abs(g.scale - Math.round(g.scale)) < .001 && !g.scroll && g.bottom >= 0, g); await tap('#start'); await sleep(700); await shot('landscape');
-  for (const p of ['yp3', 'yp4', 'm7', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p); }
+  for (const p of ['yp3', 'yp4', 'm7', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, g.scale > 1 && Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p); }
   }
   check('no errors in the console', !errors.length, errors);
 } catch (e) { browser.failed++; console.log('FAIL', e, errors); }
