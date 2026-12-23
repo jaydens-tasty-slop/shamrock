@@ -10,6 +10,10 @@ struct gdb;
  * answers NULL or what is wrong. NULL: the port is taken. */
 struct gdb *gdb_open(struct session *s, unsigned port, uint32_t threads,
                      const char *(*monitor)(char *line));
+/* What to do every 20 ms while the player is halted; its false: the
+ * player ends when GDB lets it go on, and until then GDB can look around (it
+ * doesn't bear a connection that ends meanwhile). */
+void gdb_meanwhile(struct gdb *g, bool (*meanwhile)(void));
 void gdb_close(struct gdb *g);
 /* As session_run(); does what the debugger asks, and waits while it has the
  * player halted. */

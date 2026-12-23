@@ -30,6 +30,10 @@ Breakpoints (128) work in RAM and in flash alike, watchpoints (16) also for read
 `continue` goes on to that screen. `x` and `print` reach the devices' registers too: some of
 those change when they are read.
 
+`--window` shows the player in a window as well, with its keys, touch and sound (`make window`
+first). It works on while GDB has the player halted: closing it ends the player when GDB next
+lets it go on.
+
 The player runs at its own pace; `--fast` lets it run as fast as the PC can.
 
 It takes the first GDB that starts here and knows ARM: the toolchain's `arm-none-eabi-gdb`,
@@ -73,12 +77,12 @@ Time passes only during the program's `run`. `gdb PORT` on its command line does
 
 ## Good to know
 
+- A watchpoint sees what the processor does, not what the hardware writes by DMA (the card's
+  data, sound being recorded).
 - Plugins and codecs are GDB's shared libraries. The server sees `lc_open()` and
   `codec_load_file()` return, so a plugin that was open before GDB came isn't in the list:
   connect first, or add it with `add-symbol-file cube.elf`.
 - A plugin that has ended stays in the list until another one takes its place.
 - Of a thread that waits, only r4-r11, sp, lr and pc are known: the rest wasn't saved.
-- A watchpoint sees what the processor does, not what the hardware writes by DMA (the card's
-  data, sound being recorded).
 - Every instruction is slower while a watchpoint is set, and only then.
 - Rockbox is built with -Os or -O2: `next` jumps about, and some variables are "optimized out".

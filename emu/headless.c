@@ -13,9 +13,12 @@
 #include "gdb.h"
 #include "panel.h"
 #include "session.h"
+#include "window.h"
 
 static struct session s;
 static struct gdb *gdb;
+static struct window *window;
+static bool window_closed;
 static FILE *wav;
 static uint32_t wav_frames, wav_rate;
 
@@ -24,10 +27,12 @@ static void usage(void)
     fprintf(stderr,
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH] [add=/CARD/PATH=FILE]...\n"
-        "                [gdb=PORT]\n"
+        "                [gdb=PORT] [window=SCALE]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "time: the player's clock at the start, seconds since 1970, local.\n"
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
+        "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
+        "  scale. step=1: no, it obeys the commands below, and `run` keeps that pace.\n"
         "commands on stdin:\n"
         "  run MS            let guest time pass; answers the time and the state\n"
         "  key NAME down|up  up down left right select power volup voldown ... usb\n"
@@ -81,6 +86,8 @@ static const char *wav_close(void)
 static void on_audio(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate)
 {
     (void)ctx;
+    if (window)
+        window_sound(window, stereo, frames, rate);
     if (!wav)
         return;
     wav_rate = rate;
@@ -224,11 +231,39 @@ static const char *monitor(char *line)
     return input(word, split(line, word));
 }
 
+static bool turn(void)
+{
+    if (window && !window_turn(window)) {
+        window_closed = true;
+        window_close(window);
+        window = NULL;
+    }
+    return !window_closed;
+}
+
+/* To guest time until; at a player's pace in a window. */
+static void run(uint64_t until)
+{
+    while (s.m->now < until && !s.m->stop && turn()) {
+        uint64_t slice = window ? s.m->now + 5000000 : until;
+        if (slice > until)
+            slice = until;
+        if (gdb)
+            gdb_run(gdb, slice);
+        else
+            session_run(&s, slice);
+        if (window)
+            window_pace(window);
+    }
+}
+
 static const char *open_gdb(const char *port, const char *threads)
 {
     if (gdb)
         gdb_close(gdb);
     gdb = gdb_open(&s, atoi(port), threads ? strtoul(threads, NULL, 0) : 0, monitor);
+    if (gdb && window)
+        gdb_meanwhile(gdb, turn);
     return gdb ? NULL : "can't listen on that port";
 }
 
@@ -239,12 +274,8 @@ static const char *command(char *line)
     if (!n)
         return "no command";
     if (!strcmp(word[0], "run") && n == 2) {
-        uint64_t until = s.m->now + (uint64_t)(atof(word[1]) * 1e6);
-        if (gdb)
-            gdb_run(gdb, until);
-        else
-            session_run(&s, until);
-        printf("ok %.3f %s\n", s.m->now / 1e6, session_end_reason(&s));
+        run(s.m->now + (uint64_t)(atof(word[1]) * 1e6));
+        printf("ok %.3f %s\n", s.m->now / 1e6, window_closed ? "window closed" : session_end_reason(&s));
     } else if (!strcmp(word[0], "key") || !strcmp(word[0], "touch")) {
         const char *e = input(word, n);
         if (e)
@@ -332,9 +363,9 @@ static const char *command(char *line)
 /* The next line of stdin; the debugger gets its answers meanwhile. */
 static bool next_line(char *line, int size)
 {
-    while (gdb) {
-        struct pollfd p[2] = { { 0, POLLIN, 0 }, { gdb_fd(gdb), POLLIN, 0 } };
-        if (poll(p, 2, -1) > 0 && p[1].revents)
+    while ((gdb || window) && turn()) {
+        struct pollfd p[2] = { { 0, POLLIN, 0 }, { gdb ? gdb_fd(gdb) : -1, POLLIN, 0 } };
+        if (poll(p, 2, window ? 20 : -1) > 0 && p[1].revents)
             gdb_poll(gdb);
         if (p[0].revents)
             break;
@@ -386,7 +417,7 @@ int main(int argc, char **argv)
 
     for (int i = 2; i < argc; i++) {
         static const char *const known[] = { "package=", "flash=", "card=", "mib=",
-                                             "time=", "add=/", "gdb=" };
+                                             "time=", "add=/", "gdb=", "window=", "step=" };
         bool found = false;
         for (size_t k = 0; k < sizeof known / sizeof *known; k++)
             found |= !strncmp(argv[i], known[k], strlen(known[k]));
@@ -440,6 +471,11 @@ int main(int argc, char **argv)
     s.m->audio = on_audio;
     s.m->log = on_log;
     s.m->trap = on_trap;
+    if ((value = option(argc, argv, "window")) &&
+        !(window = window_open(&s, argv[1], atoi(value), &error))) {
+        printf("error %s\n", error);
+        return 1;
+    }
     if ((value = option(argc, argv, "gdb"))) {
         if ((error = open_gdb(value, NULL))) {
             printf("error %s\n", error);
@@ -451,7 +487,12 @@ int main(int argc, char **argv)
     setvbuf(stdin, NULL, _IONBF, 0);    /* next_line() asks poll() */
     puts("ok ready");
     fflush(stdout);
-    while (next_line(line, sizeof line) && strncmp(line, "quit", 4)) {
+    if (window && !option(argc, argv, "step")) {
+        run(UINT64_MAX);
+        fprintf(stderr, "%s\n", window_closed ? "window closed" : session_end_reason(&s));
+        strcpy(line, "quit");
+    }
+    while (strncmp(line, "quit", 4) && next_line(line, sizeof line) && strncmp(line, "quit", 4)) {
         const char *e = command(line);
         if (e)
             printf("error %s\n", e);
@@ -460,6 +501,8 @@ int main(int argc, char **argv)
     wav_close();
     if (gdb)
         gdb_close(gdb);
+    if (window)
+        window_close(window);
     session_free(&s);
     return 0;
 }

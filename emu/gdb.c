@@ -41,8 +41,10 @@ enum { NAME = 48, LOAD_ADDR = 8 /* in struct lc_header */ };
 struct gdb {
     struct session *s;
     const char *(*monitor)(char *line);
+    bool (*meanwhile)(void);            /* NULL: nothing */
     int listener, client;               /* -1: none */
     bool stopped, no_ack, step;
+    bool ends;                          /* once GDB lets it go on */
     bool new_library;                   /* that is why it stopped */
     char in[PACKET + 8];
     unsigned in_n;
@@ -659,10 +661,12 @@ void gdb_poll(struct gdb *g)
     }
 }
 
+void gdb_meanwhile(struct gdb *g, bool (*meanwhile)(void)) { g->meanwhile = meanwhile; }
+
 void gdb_wait(struct gdb *g)
 {
-    while (g->client < 0) {
-        poll(&(struct pollfd){ g->listener, POLLIN, 0 }, 1, -1);
+    while (g->client < 0 && (!g->meanwhile || g->meanwhile())) {
+        poll(&(struct pollfd){ g->listener, POLLIN, 0 }, 1, g->meanwhile ? 20 : -1);
         gdb_poll(g);
     }
 }
@@ -675,9 +679,13 @@ int gdb_fd(const struct gdb *g) { return g->client >= 0 ? g->client : g->listene
 static void obey(struct gdb *g)
 {
     struct pollfd p = { gdb_fd(g), POLLIN, 0 };
-    while (poll(&p, 1, g->stopped ? -1 : 0) > 0 || g->stopped) {
+    while (poll(&p, 1, !g->stopped ? 0 : g->meanwhile ? 20 : -1) > 0 || g->stopped) {
         gdb_poll(g);
         p.fd = gdb_fd(g);
+        if (g->stopped && g->meanwhile && !g->meanwhile()) {
+            g->meanwhile = NULL;
+            g->ends = true;
+        }
     }
 }
 
@@ -686,6 +694,8 @@ void gdb_run(struct gdb *g, uint64_t until)
     struct session *s = g->s;
     while (s->m->now < until && !s->m->stop) {
         obey(g);
+        if (g->ends)
+            break;
         uint64_t slice = s->m->now + SLICE_NS;
         uint32_t pc = g->client >= 0 ? cpu_get(s->cpu, REG_PC) : 0;
         bool ours = server_break(g, pc);
@@ -709,7 +719,7 @@ void gdb_run(struct gdb *g, uint64_t until)
         halted(g);                      /* a last look */
         obey(g);
     }
-    if (s->m->stop && g->client >= 0) {
+    if ((s->m->stop || g->ends) && g->client >= 0) {
         say(g, s->m->stop == STOP_FAULT ? "X%02x" : "W%02x",
             s->m->stop == STOP_FAULT ? SIGSEGV_ : 0);
         answer(g);
