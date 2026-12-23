@@ -30,12 +30,23 @@ here is from the phone: nothing has run on it yet.
   already misses the goal, and wasm does not make it faster. We did not finish
   a wasm build of it, so its real figure and its download size are not known.
 - **QEMU's wasm JIT** is not in a release: an experimental fork of QEMU 8.2
-  and an unmerged patch series. **Being measured.**
+  (ktock/qemu-wasm) and an unmerged patch series. We built the fork with our
+  YP3 as a machine in it. In Chromium it ran CRC at 219-232 and FIR at 225 M/s
+  of wall time, faster than ours, and it booted a YP3 release at the player's
+  pace. The third loop crashed every time, with one instruction per
+  block too: a call through a table jumps to a wrong address. Native QEMU 11
+  runs that same file. The download is 14.9 MB (4.1 MB gzipped), and it was
+  built with 512 MB of memory; it needs threads. Not tried in Safari, and the
+  crash's cause wasn't looked for.
 - **Unicorn** is QEMU's translator as a library. A browser can't run its
   native JIT, so in wasm it is the interpreter above. Not measured itself.
 - **zmu**: at the goal natively, on a processor faster than the phone's, before
   wasm's cost.
 - **rsemu**: about a tenth of the goal natively. Its JIT is for other CPUs.
+
+So ours stays for now: it gets the tests right, is a hundredth of the size and
+needs no threads. If the phone shows that it's too slow, the fork is the next
+thing to try, starting with that crash.
 
 ## Ours
 
