@@ -60,6 +60,8 @@ class Build:
     def __init__(self, args: argparse.Namespace, version: str, epoch: int,
                  source: Path, folder: Path) -> None:
         self.player, self.jobs, self.cc = args.player, args.jobs, args.cc
+        # card data of some games, from their public repositories, as in a release
+        self.games = ROOT / "build/pokitto"
         self.lark = args.player in ("ts17", "ts28")
         self.source, self.folder = source, folder
         self.log = folder / "build.log"
@@ -83,13 +85,15 @@ class Build:
             raise SystemExit(f"{command[0]} failed: {self.log}")
 
     def make(self, *args: str, check: bool = True) -> None:
-        self.run(["make", f"-j{self.jobs}", self.defines, *args], check)
+        self.run(["make", f"-j{self.jobs}", self.defines, f"POKITTO_UPSTREAM={self.games}",
+                  *args], check)
 
     def everything(self) -> tuple[Path, Path | None, Path]:
         """The ELF, the codecs in flash if they go there, and the card's folder"""
         b = self.folder
         elf = b / "rockbox.elf"
         codecs = None if self.lark else b / "lib/rbcodec/codecs/xip/codecs.flash"
+        self.run(["sh", self.source / "apps/plugins/pokitto/tools/fetch_upstream.sh", self.games])
         self.make(str(b / "lang_enum.h"), check=False)  # before what includes it
         self.make(*(str(f) for f in (elf, codecs) if f))
         self.make("-k", check=self.lark)    # a few plugins are too big for the YP3s
