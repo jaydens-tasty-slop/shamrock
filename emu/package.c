@@ -66,6 +66,12 @@ static void text_done(struct package_reader *r)
     r->text = NULL;
     if (r->text_kind == 'M') {
         manifest_value(t, "target", r->p.target, sizeof r->p.target);
+        /* rockslop's target is a family's: "yp3" for the YP3-T28M as well,
+         * whose packages name it as their one board */
+        char boards[64] = "";
+        manifest_value(t, "boards", boards, sizeof boards);
+        if (!strcmp(boards, "yp3-t28m"))
+            strcpy(r->p.target, "yp3t28m");
         manifest_value(t, "version", r->p.version, sizeof r->p.version);
         manifest_value(t, "title", r->p.title, sizeof r->p.title);
     } else {

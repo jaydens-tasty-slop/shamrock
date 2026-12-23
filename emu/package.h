@@ -8,7 +8,8 @@
 #include "sdcard.h"
 
 struct package {
-    char target[32], version[64], title[128];   /* from MANIFEST */
+    char target[32], version[64], title[128];   /* from MANIFEST (the YP3-T28M's
+                                                 * target: "yp3t28m") */
     uint8_t *flash;                 /* 0xff where the package has nothing */
     uint32_t flash_size;
     struct sdcard *card;

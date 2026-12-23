@@ -62,6 +62,7 @@ USB serial port, to type into the shell that Rockbox's dev builds have.
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
     node test/page.mjs              # the page alone, with a stand-in emulator
     test/fetch_dev.py               # the site takes every player's dev build (jq)
+    test/package_player.py          # which player a package is for
     test/flashtime.c                # a plugin that times code in flash, here and on a player
 
 `cpu_vs_qemu.py` needs `make build/cputest`, qemu-system-arm and arm-none-eabi-gcc.

@@ -23,8 +23,7 @@ from slim import slim
 WEB = Path(__file__).resolve().parent.parent / "web"
 LIST = WEB / "builds.json"
 DEV_KEEP = 10
-# The page's name for a player (web/players.js), where Rockbox's differs
-PLAYERS = {"yp3t28m": "yp3-t28m"}
+T28M = "yp3-t28m"
 RELEASES = "https://github.com/jaydens-tasty-slop/rockbox/releases/tag/"
 
 
@@ -37,6 +36,13 @@ def manifest(package: Path) -> dict[str, str]:
         assert f
         lines = f.read().decode().splitlines()
     return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def player(m: dict[str, str]) -> str:
+    """The page's name (web/players.js) for the player of a package with
+    MANIFEST M. A release for the YP3-T28M says target=yp3, the family, and
+    boards=yp3-t28m; a dev build says target=yp3t28m"""
+    return T28M if m.get("boards") == T28M or m["target"] == "yp3t28m" else m["target"]
 
 
 def load() -> list[dict]:
@@ -58,7 +64,7 @@ def add(args: argparse.Namespace) -> None:
     builds = load()
     for package in args.packages:
         m = manifest(package)
-        version, target = m["version"], m["target"]
+        version = m["version"]
         kind = "dev" if args.dev else "release"
         folder = WEB / "builds" / version
         folder.mkdir(parents=True, exist_ok=True)
@@ -74,13 +80,13 @@ def add(args: argparse.Namespace) -> None:
                 build |= {"branch": m["branch"], "commit": m["commit"]}
             builds.append(build)
         quick = folder / package.name.replace(".tar.xz", "-quick.tar.xz")
-        build["files"][PLAYERS.get(target, target)] = {
+        build["files"][player(m)] = {
             "url": f"builds/{version}/{quick.name}",
             "size": slim(package, quick),
             "full": {"url": f"builds/{version}/{package.name}",
                      "size": package.stat().st_size},
         }
-        print(f"{kind} {version}: {target}")
+        print(f"{kind} {version}: {player(m)}")
     builds.sort(key=lambda b: b["date"], reverse=True)
     save(builds)
 

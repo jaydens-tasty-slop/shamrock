@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-from builds import PLAYERS
+from builds import player as page_name
 from dev_build import TITLES
 
 VERSION = "0123456789-261223"
@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as d:
     downloaded = (releases / "downloaded").read_text().split()
 
 page = set(re.findall(r"^  '([\w-]+)': \{", (ROOT / "web/players.js").read_text(), re.MULTILINE))
-want = {PLAYERS.get(p, p) for p in TITLES}
+want = {page_name({"target": p}) for p in TITLES}
 failed = False
 for what, ok in ((f"the list has {', '.join(sorted(want))}", got == want and len(builds) == 1),
                  ("the page knows them all", want <= page),
