@@ -42,6 +42,7 @@ static void usage(void)
         "  card FILE         the card's image as it is now\n"
         "  gdb PORT [ADDR]   let GDB connect to 127.0.0.1:PORT, during run too; ADDR: of\n"
         "                    __threads, so that its first stop names the right thread\n"
+        "  gdb               is one connected or are we waiting?\n"
         "  regs, stats, quit\n");
     exit(2);
 }
@@ -249,6 +250,8 @@ static const char *command(char *line)
         if (e)
             return e;
         puts("ok");
+    } else if (!strcmp(word[0], "gdb") && n == 1) {
+        puts(gdb && gdb_connected(gdb) ? "ok connected" : "ok waiting");
     } else if (!strcmp(word[0], "gdb") && (n == 2 || n == 3)) {
         const char *e = open_gdb(word[1], word[2]);
         if (e)

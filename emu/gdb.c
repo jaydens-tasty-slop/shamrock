@@ -280,7 +280,8 @@ static uint32_t *user_break(struct gdb *g, uint32_t at)
 }
 
 /* A loader begins: lc_open(path, ...) or codec_load_file(name, ...). Its
- * file.rock is the build's file.elf. */
+ * file.rock is the build's file.elf; a codec in flash has another, /xip/file.elf
+ * under GDB's sysroot. */
 static void load_begins(struct gdb *g, bool codec)
 {
     struct cpu *c = g->s->cpu;
@@ -301,7 +302,7 @@ static void load_begins(struct gdb *g, bool codec)
     for (char *p = name; *p; p++)
         if (*p < ' ' || strchr("<>&\"", *p))
             return;
-    snprintf(g->loading[i].name, NAME, "%s%.36s.elf", codec ? "xip/" : "", name);
+    snprintf(g->loading[i].name, NAME, "%s%.36s.elf", codec ? "/xip/" : "", name);
     g->loading[i].codec = codec;
     if (!g->loading[i].back)
         cpu_break(c, back, true);
@@ -665,6 +666,8 @@ void gdb_wait(struct gdb *g)
         gdb_poll(g);
     }
 }
+
+bool gdb_connected(const struct gdb *g) { return g->client >= 0; }
 
 int gdb_fd(const struct gdb *g) { return g->client >= 0 ? g->client : g->listener; }
 

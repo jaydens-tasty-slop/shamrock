@@ -48,6 +48,8 @@ own open drivers use.
 host talk to the firmware's own functions: `test/shell.py` uses them in place of a
 USB serial port, to type into the shell that Rockbox's dev builds have.
 
+It is also a GDB server, for the core, plugins and codecs: `docs/debugging.md`.
+
 `tools/dev_build.py` builds a Rockbox commit for the page's list of dev builds.
 
 ## Tests

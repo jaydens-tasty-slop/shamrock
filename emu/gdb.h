@@ -16,6 +16,7 @@ void gdb_close(struct gdb *g);
 void gdb_run(struct gdb *g, uint64_t until);
 /* Until a debugger has connected; it has the player halted then. */
 void gdb_wait(struct gdb *g);
+bool gdb_connected(const struct gdb *g);
 /* What there is to read from, for poll(), and what to do then: outside of
  * gdb_run() the player stands still, but the debugger gets its answers. */
 int gdb_fd(const struct gdb *g);
