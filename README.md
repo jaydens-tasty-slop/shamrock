@@ -70,6 +70,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     test/sound.py PLAYER PACKAGE    # decoded sound against ffmpeg's (numpy)
     test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
     test/window.py PLAYER PACKAGE   # the window, without a screen or a speaker (Pillow)
+    test/everything.py PLAYER PACKAGE OUT   # every plugin and theme opened, with pictures
     test/shell.py PLAYER ELF PACKAGE       # a dev build's shell, by trap and call
     test/usb.py PLAYER PACKAGE      # the player as a USB disk: read, write, pull the cable, eject
     test/usb_linux.py PLAYER PACKAGE    # the same by Linux's drivers, in a virtual machine
