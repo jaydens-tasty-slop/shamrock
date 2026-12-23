@@ -59,6 +59,7 @@ struct lark {
     unsigned i2c_queued, i2c_moved; /* bytes waiting for GO; moved since */
     bool i2c_nack;
     uint64_t dac_end;               /* when the DAC has played all it was given */
+    uint64_t adc_end;               /* when the ADC's last transfer was full */
     int64_t rtc_offset;             /* s, from the wall clock */
     bool rtc_set;                   /* written, waiting for RUN */
 };
@@ -249,6 +250,7 @@ static void dma_done(struct lark *l, unsigned ch)
 #define DAC_MUTE    (1u << 5)
 #define DAC_0DB     0xbf
 #define DAC_FRAMES  1024u           /* what its own buffer holds */
+#define ADC_DIGCTL  0x4005c100u     /* bits 12 to 15: its channels that run */
 
 static unsigned sample_rate(struct lark *l)
 {
@@ -304,7 +306,11 @@ static void dma_start(struct lark *l, unsigned ch)
             memset(p, 0, n);
             guest_wrote(m, dst, n);
         }
-        schedule(l, EV_CAPTURE, m->now + n / 4 * 1000000000ull / rate);
+        /* 16 bits from each channel, without a pause when armed again in time */
+        unsigned channels = __builtin_popcount(R(l, ADC_DIGCTL) >> 12 & 0xf);
+        uint64_t from = m->now - l->adc_end < 1000 * US ? l->adc_end : m->now;
+        l->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull / 44100;
+        schedule(l, EV_CAPTURE, l->adc_end);
         return;
     }
     machine_log(m, "dma: channel %u started, which nothing here uses", ch);
@@ -807,6 +813,7 @@ static void reset(struct machine *m)
     l->i2c_from = NEVER;
     l->i2c_queued = 0;
     l->dac_end = 0;
+    l->adc_end = 0;
     panel_reset(m->panel);
     larkusb_power(l->port, false, false);
     larkusb_reset(l->port);

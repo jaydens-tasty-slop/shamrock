@@ -64,6 +64,7 @@ struct sl6801 {
     uint32_t sd_lba, sd_flags;      /* the data command under way */
     bool pmu_key_down, cable;
     uint64_t dac_end;               /* when the DAC's FIFO last ran dry */
+    uint64_t adc_end;               /* when the ADC's last transfer was full */
     int64_t rtc_offset;             /* s, from the wall clock */
     uint32_t rtc_time;              /* written, waiting for the date */
 };
@@ -150,11 +151,12 @@ static int dma_channel(struct sl6801 *s, unsigned reg, uint32_t port)
     return -1;
 }
 
-static unsigned sample_rate(struct sl6801 *s)
+/* of the DAC (CONTROL 0x40009100) or the ADC (0x40009200) */
+static unsigned sample_rate(struct sl6801 *s, uint32_t control)
 {
     static const unsigned rates[16] = { 8000, 12000, 11025, 16000, 24000, 22050,
         32000, 48000, 44100, 96000, 88200, 192000, 176400 };
-    unsigned r = rates[(R(s, 0x40009100u) >> 8) & 0xf];
+    unsigned r = rates[(R(s, control) >> 8) & 0xf];
     return r ? r : 44100;
 }
 
@@ -173,7 +175,7 @@ static void dma_start(struct sl6801 *s, unsigned ch)
         dma_done(s, ch);
     } else if (dst == DAC_FIFO) {
         const uint8_t *p = guest_ptr(m, src, n);
-        unsigned rate = sample_rate(s);
+        unsigned rate = sample_rate(s, 0x40009100u);
         /* the DAC's FIFO lasts ~145 us past the end of a transfer */
         uint64_t from = m->now - s->dac_end < 145 * US ? s->dac_end : m->now;
         if (p && m->audio)
@@ -186,7 +188,14 @@ static void dma_start(struct sl6801 *s, unsigned ch)
             memset(to, 0, n);
             guest_wrote(m, dst, n);
         }
-        schedule(s, EV_ADC, m->now + n / 4 * 1000000000ull / sample_rate(s));
+        /* 16 bits from each channel, without a pause when armed again in time */
+        unsigned channels = 0;
+        for (unsigned i = 0; i < 4; i++)
+            channels += (R(s, 0x40009220u + 0x30u * i) & 9) == 9;
+        uint64_t from = m->now - s->adc_end < 1000 * US ? s->adc_end : m->now;
+        s->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull
+                            / sample_rate(s, 0x40009200u);
+        schedule(s, EV_ADC, s->adc_end);
     }
     /* the LCD's channel waits for its controller */
 }
@@ -237,7 +246,7 @@ static void xfer_start(struct sl6801 *s)
     struct machine *m = &s->m;
     uint32_t n = R(s, XFER_CTRL) >> 16 & ~3u;
     const uint8_t *p = guest_ptr(m, R(s, XFER_ADDR), n);
-    unsigned rate = sample_rate(s);
+    unsigned rate = sample_rate(s, 0x40009100u);
     float gain[2] = { level_gain(R(s, LEVEL_LEFT)), level_gain(R(s, LEVEL_RIGHT)) };
     /* a guess: a FIFO as the SL6801's */
     uint64_t from = m->now - s->dac_end < 145 * US ? s->dac_end : m->now;
