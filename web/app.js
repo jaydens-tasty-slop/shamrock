@@ -136,10 +136,10 @@ function keyDown(name) {
   e.key(name, true);
 }
 const keyUp = name => released('key ' + name);
-function touchDown([slot, x, y]) {
+function touchDown([slot, x, y], when) {
   const e = emu, touch = [slot, x, y];
   pressed('touch ' + slot, () => e.touch(...touch, false));
-  e.touch(slot, x, y, true);
+  e.touch(slot, x, y, true, when);
   return touch;                 // its place is updated as the finger moves
 }
 const touchUp = touch => released('touch ' + touch[0]);
@@ -260,13 +260,18 @@ canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
   canvas.setPointerCapture(e.pointerId);
   const [x, y] = point(e);
-  touches.set(e.pointerId, touchDown([slot, x, y]));
+  touches.set(e.pointerId, touchDown([slot, x, y], e.timeStamp));
 });
 canvas.addEventListener('pointermove', e => {
   const t = touches.get(e.pointerId);
   if (!t) return;
-  [t[1], t[2]] = point(e);
-  emu?.touch(t[0], t[1], t[2], true);
+  // One event for each picture drawn; the moves between them are in it. A player
+  // takes a gap in them for a finger at rest.
+  const moves = e.getCoalescedEvents?.() ?? [];
+  for (const m of moves.length ? moves : [e]) {
+    [t[1], t[2]] = point(m);
+    emu?.touch(t[0], t[1], t[2], true, m.timeStamp);
+  }
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
   canvas.addEventListener(type, e => {

@@ -92,12 +92,35 @@ function report(now) {
   postMessage(m, move);
 }
 
+// Touches reach the player as far apart as the finger made them: after a hiccup
+// several arrive at once, and the last would hide where a stroke began.
+const LONGEST_WAIT = 100;       // ms, or a slow phone's strokes would lag more and more
+const touches = [];             // not applied yet, in order; due: guest ms
+const down = new Set();
+let shift = 0;                  // from the page's clock to the guest's
+function touched(t) {
+  const now = x.guest_ms();
+  if (!down.size) shift = now - t.at;       // a new stroke: at once
+  shift = Math.min(Math.max(shift, now - t.at), now + LONGEST_WAIT - t.at);
+  if (t.down) down.add(t.id); else down.delete(t.id);
+  touches.push({ ...t, due: t.at + shift });
+  applyTouches();
+}
+function applyTouches() {
+  // the guest's clock counts whole ns, so it can stop just short of due
+  while (touches.length && touches[0].due < x.guest_ms() + .001) {
+    const t = touches.shift();
+    x.touch(t.id, t.x, t.y, t.down);
+  }
+}
+
 function turn() {
   if (!running) return;
   const began = performance.now();
   let now = began;
   while (now - began < BUSY_MS && x.guest_ms() < now - origin) {
-    if (!x.run(Math.min(x.guest_ms() + STEP_MS, now - origin))) {
+    applyTouches();
+    if (!x.run(Math.min(x.guest_ms() + STEP_MS, now - origin, touches[0]?.due ?? Infinity))) {
       running = false;
       over = true;
       report(now);
@@ -156,7 +179,7 @@ onmessage = async ({ data: m }) => {
       case 'start': await start(m); break;
       case 'speedTest': await speedTest(); break;
       case 'key': withText(m.name, p => x.key(p, m.down)); break;
-      case 'touch': x.touch(m.id, m.x, m.y, m.down); break;
+      case 'touch': touched(m); break;
       case 'pause': running = false; break;
       case 'resume': resume(); break;
       case 'saveCard': saveCard(); break;

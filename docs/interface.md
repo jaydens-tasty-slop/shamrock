@@ -30,7 +30,9 @@ Methods:
 - `key(name, down)`: physical keys: up, down, left, right, select, power,
   volup, voldown, menu, back, play. A player ignores the ones it doesn't have.
   Chords are two keys down.
-- `touch(id, x, y, down)`: panel pixels, id 0 or 1.
+- `touch(id, x, y, down, at)`: panel pixels, id 0 or 1. `at`: when it happened,
+  on the clock of `performance.now()` (default: now). The player gets touches as
+  far apart as they happened, even if the page passes them on late.
 - `stats()`: running totals `{ instructions, guestMs, idleMs, underruns }`.
   `idleMs` is guest time the firmware slept: instructions / (guestMs - idleMs)
   is its working speed.
