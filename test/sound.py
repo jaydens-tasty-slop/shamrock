@@ -27,6 +27,10 @@ FORMATS = {"wav": ([], 75), "flac": ([], 75), "mp3": (["-b:a", "192k"], 60),
            "opus": (["-c:a", "libopus", "-b:a", "128k"], 40)}
 
 
+# The YP3-T28M stutters in the others, whether or not the player does.
+DEFAULT = {"yp3-t28m": ["wav", "flac", "mp3"]}
+
+
 def signal() -> np.ndarray:
     """Left a sweep, right a chord under a tremolo, both with silence at the
     ends so that the start can be found"""
@@ -48,14 +52,27 @@ def read(path: Path) -> np.ndarray:
         return np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768
 
 
+def press(*keys: str) -> list[str]:
+    return [f"key {k} down" for k in keys] + ["run 80"] + [f"key {k} up" for k in keys] + [
+        "run 700"]
+
+
+def tap(x: int, y: int) -> list[str]:
+    return [f"touch 0 {x} {y} down", "run 90", f"touch 0 {x} {y} up", "run 1500"]
+
+
+# From switching on to the list of the card's files with the test file in it, and
+# what plays it: past the welcome screen, home, Files.
+FILES = {"yp3": (["run 7000", *press("up", "left"), *press("select")], press("select")),
+         "yp3-t28m": (["run 12000", *tap(120, 290), "run 3000", *tap(120, 75)], tap(120, 75))}
+
+
 def play(player: str, package: str, file: Path, out: Path) -> str:
     """The first file on the card, played from Files; the seconds it took"""
     settings = file.with_suffix(".cfg")
     settings.write_text("volume: 0\nshuffle: off\nrepeat: off\ndithering enabled: off\n")
-    press = lambda *k: ([f"key {x} down" for x in k] + ["run 80"] +
-                        [f"key {x} up" for x in k] + ["run 700"])
-    lines = ["run 7000", *press("up", "left"), *press("select"), f"wav {out}",
-             *press("select"), f"run {(SECONDS + 4) * 1000}", "wav -", "stats",
+    there, start = FILES[player]
+    lines = [*there, f"wav {out}", *start, f"run {(SECONDS + 4) * 1000}", "wav -", "stats",
              f"fb {out.with_suffix('.ppm')}"]
     r = subprocess.run([ROOT / "build/shamrock", player, f"package={package}",
                         f"add=/{file.name}={file}", f"add=/.rockbox/fixed.cfg={settings}"],
@@ -124,8 +141,9 @@ def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     player, package, *names = sys.argv[1:]
+    names = names or DEFAULT.get(player, list(FORMATS))
     with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(3) as pool:
-        folders = {n: Path(d, n) for n in names or FORMATS}
+        folders = {n: Path(d, n) for n in names}
         for f in folders.values():
             f.mkdir()
         results = list(pool.map(lambda n: check(player, package, n, folders[n]), folders))

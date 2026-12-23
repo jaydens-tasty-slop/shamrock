@@ -3,12 +3,12 @@
 """The builds the web page offers: web/builds.json and the packages under
 web/builds/ (docs/interface.md).
 
-    tools/builds.py add PACKAGE.tar.xz... [--dev --source ARCHIVE] [--title T]
+    tools/builds.py add PACKAGE.tar.xz... [--dev --source URL] [--title T]
     tools/builds.py list
 
-Packages of one version (their MANIFEST's) are one build. A dev build needs
-the archive of the exact source it was built from, which is published beside
-it. The page starts with a small copy of each package (tools/slim.py) and
+Packages of one version (their MANIFEST's) are one build. A dev build
+(tools/dev_build.py) needs the address of its exact source; its branch and
+commit are in its MANIFEST. The page starts with a small copy of each package (tools/slim.py) and
 offers the full one. Only the newest DEV_KEEP dev builds stay."""
 
 import argparse
@@ -23,6 +23,8 @@ from slim import slim
 WEB = Path(__file__).resolve().parent.parent / "web"
 LIST = WEB / "builds.json"
 DEV_KEEP = 10
+# The page's name for a player (web/players.js), where Rockbox's differs
+PLAYERS = {"yp3t28m": "yp3-t28m"}
 RELEASES = "https://github.com/jaydens-tasty-slop/rockbox/releases/tag/"
 
 
@@ -52,7 +54,7 @@ def save(builds: list[dict]) -> None:
 
 def add(args: argparse.Namespace) -> None:
     if args.dev and not args.source:
-        raise SystemExit("a dev build needs --source, the archive of its exact source")
+        raise SystemExit("a dev build needs --source, where its exact source is")
     builds = load()
     for package in args.packages:
         m = manifest(package)
@@ -61,19 +63,18 @@ def add(args: argparse.Namespace) -> None:
         folder = WEB / "builds" / version
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(package, folder / package.name)
-        source = RELEASES + version
-        if args.dev:
-            shutil.copyfile(args.source, folder / args.source.name)
-            source = f"builds/{version}/{args.source.name}"
         build = next((b for b in builds if b["id"] == version), None)
         if build is None:
             day = version.rsplit("-", 1)[-1]
             date = datetime.datetime.strptime(day, "%y%m%d").date().isoformat()
             build = {"id": version, "title": args.title or f"Rockbox {version.split('-')[0]}",
-                     "date": date, "kind": kind, "source": source, "files": {}}
+                     "date": date, "kind": kind,
+                     "source": args.source or RELEASES + version, "files": {}}
+            if args.dev:
+                build |= {"branch": m["branch"], "commit": m["commit"]}
             builds.append(build)
         quick = folder / package.name.replace(".tar.xz", "-quick.tar.xz")
-        build["files"][target] = {
+        build["files"][PLAYERS.get(target, target)] = {
             "url": f"builds/{version}/{quick.name}",
             "size": slim(package, quick),
             "full": {"url": f"builds/{version}/{package.name}",
@@ -91,7 +92,7 @@ def main() -> None:
     a = sub.add_parser("add")
     a.add_argument("packages", nargs="+", type=Path)
     a.add_argument("--dev", action="store_true")
-    a.add_argument("--source", type=Path)
+    a.add_argument("--source")
     a.add_argument("--title")
     a.set_defaults(run=add)
     sub.add_parser("list").set_defaults(run=lambda _: [print(b["kind"], b["id"], *b["files"])

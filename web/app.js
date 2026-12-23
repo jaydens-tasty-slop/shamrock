@@ -428,6 +428,7 @@ function choose(next, { push = true } = {}) {
   $('build-name').textContent = p.title;
   $('build-sub').textContent = b ? `${b.date} · ${b.title}` : next.file ? next.file.name : 'Pick a build';
   $('dev-note').hidden = b?.kind !== 'dev';
+  $('dev-note').textContent = `${b?.commit ? madeFrom(b) : 'Dev build'}: emulator only, don't flash it`;
   $('help').textContent = p.help;
   showRunning(false); $('speed').textContent = '';
   document.body.style.setProperty('--body', p.body.color);
@@ -440,6 +441,9 @@ function choose(next, { push = true } = {}) {
   b || next.file ? ready() : overlay('Pick a build', `None listed for the ${p.title} yet`);
   renderPicker();
 }
+
+// A dev build's place in the source
+const madeFrom = b => `${b.branch} ${b.commit.slice(0, 10)}`;
 
 function buildLink(build, playerId, full, title, detail) {
   const a = document.createElement('a'), t = document.createElement('b'), s = document.createElement('small');
@@ -473,7 +477,7 @@ function renderPicker() {
     const list = $('list-' + kind), rows = builds.filter(b => b.kind === kind && b.files[id]);
     list.replaceChildren(...rows.map(b => {
       const li = document.createElement('li'), f = b.files[id];
-      li.append(buildLink(b, id, false, b.title, `${b.date} · ${MB(f.size)} MB`));
+      li.append(buildLink(b, id, false, b.commit ? madeFrom(b) : b.title, `${b.date} · ${MB(f.size)} MB`));
       if (b.source && /^https:/.test(b.source)) {
         const src = document.createElement('a');
         src.className = 'src'; src.href = b.source; src.textContent = 'Source'; src.target = '_blank'; src.rel = 'noopener';

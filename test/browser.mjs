@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const WEB = path.resolve(import.meta.dirname, '../web'), OUT = process.argv[2] || '', PART = process.argv[3] || '';
 // serve: files that stand in for the ones in web/, by path ('/builds.json').
-export const browser = { failed: 0, pageLoads: 0, serve: {}, requests: [], sent: 0 };
+export const browser = { failed: 0, pageLoads: 0, serve: {}, requests: [], sent: 0, bar: 12 };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 const srv = createServer(async (q, r) => {
   const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
@@ -48,6 +48,28 @@ const at = (sel, fx = .5, fy = .5) => js(`(()=>{const r=document.querySelector($
 const touch = (type, ...pts) => cdp('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, i) => ({ id: i, ...p })) });
 const tap = async sel => { await touch('touchStart', await at(sel)); await touch('touchEnd'); await sleep(80); };
 
+// A number for the picture, without the status bar's clock (BAR rows).
+const picture = () => js(`(()=>{const c=document.getElementById('screen'),bar=${browser.bar},d=c.getContext('2d').getImageData(0,bar,c.width,c.height-bar).data;let h=0;for(const v of d)h=h*31+v|0;return h})()`);
+// Waits until the picture has been the same for half a second.
+async function still() {
+  let last = await picture(), same = 0;
+  for (let i = 0; i < 100 && same < 5; i++) {
+    await sleep(100);
+    const now = await picture();
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+  return last;
+}
+async function boot(ms = 4000) {
+  const began = Date.now();
+  await tap('#start');
+  await until(`document.getElementById('start').hidden`, 'started');
+  console.log(`${PART}: started after ${Date.now() - began} ms`);
+  await sleep(ms);
+  await still();
+}
+
 export async function finish() {
   chrome.kill(); srv.close(); srv.closeAllConnections();
   await new Promise(r => chrome.on('exit', r));
@@ -55,4 +77,4 @@ export async function finish() {
   console.log(`${PART}: ` + (browser.failed ? `${browser.failed} failed` : 'all passed'));
   process.exit(browser.failed ? 1 : 0);
 }
-export { errors, cdp, js, sleep, until, check, size, shot, go, at, touch, tap, OUT, PART };
+export { errors, cdp, js, sleep, until, check, size, shot, go, at, touch, tap, picture, still, boot, OUT, PART };

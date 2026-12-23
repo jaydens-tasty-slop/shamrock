@@ -46,6 +46,10 @@ player first.
 ## Build list
 
 `web/builds.json`, written by `tools/builds.py`: `{ builds: [{ id, title, date,
-kind, source, files }] }`. `files` has one entry per player, `{ url, size,
-full: { url, size } }`: the page starts with the small package at `url`
-(`tools/slim.py`) and offers `full`.
+kind, source, files }] }`; a dev build has `branch` and `commit` too. `files` has
+one entry per player, `{ url, size, full: { url, size } }`: the page starts with
+the small package at `url` (`tools/slim.py`) and offers `full`.
+
+A dev build is `tools/dev_build.py`'s, published by `tools/publish_dev.sh` as a
+prerelease of this repository with the archive of its exact source. The site
+takes the newest 10 (`tools/fetch-dev.sh`).

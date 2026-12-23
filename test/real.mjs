@@ -13,25 +13,12 @@ if (!PART) {
     spawn(process.execPath, [import.meta.filename, OUT, p], { stdio: 'inherit' }).on('exit', done))));
   process.exit(codes.some(c => c) ? 1 : 0);
 }
-const { browser, errors, js, sleep, until, check, size, shot, go, at, touch, tap, finish } = await import('./browser.mjs');
+const { browser, errors, js, sleep, until, check, size, shot, go, at, touch, tap, picture, still, boot, finish } = await import('./browser.mjs');
 const PACKAGE = await readFile(path.join(ROOT, 'build/real.tar.xz'));
 browser.serve['/builds.json'] = JSON.stringify({ builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-22', kind: 'release',
   source: 'https://example.com/', files: { yp3: { url: 'real.tar.xz', size: PACKAGE.length } } }] });
 browser.serve['/real.tar.xz'] = PACKAGE;
 
-// A number for the picture, without the status bar's clock.
-const picture = () => js(`(()=>{const c=document.getElementById('screen'),d=c.getContext('2d').getImageData(0,12,c.width,c.height-12).data;let h=0;for(const v of d)h=h*31+v|0;return h})()`);
-// Waits until the picture has been the same for half a second.
-async function still() {
-  let last = await picture(), same = 0;
-  for (let i = 0; i < 100 && same < 5; i++) {
-    await sleep(100);
-    const now = await picture();
-    same = now === last ? same + 1 : 0;
-    last = now;
-  }
-  return last;
-}
 const PAD = { up: [.5, .1], down: [.5, .9], left: [.1, .5], right: [.9, .5], select: [.5, .5] };
 async function press(...names) {
   const points = [];
@@ -40,14 +27,6 @@ async function press(...names) {
   return still();
 }
 const home = async () => { await tap('.combos .key'); return still(); };
-async function boot() {
-  const began = Date.now();
-  await tap('#start');
-  await until(`document.getElementById('start').hidden`, 'started');
-  console.log(`${PART}: started after ${Date.now() - began} ms`);
-  await sleep(4000);
-  await still();
-}
 // Counts the sound the page hands to its player, by listening on the way.
 const listen = `(()=>{window.__sound=[];const p=MessagePort.prototype,o=p.postMessage;p.postMessage=function(m,...r){if(m?.samples)__sound.push([m.rate,m.samples.slice()]);return o.call(this,m,...r)}})()`;
 const heard = () => js(`(()=>{const all=__sound.splice(0);let frames=0,ups=0,max=0,last=0,rate=0;for(const [r,s] of all){rate=r;for(let i=0;i<s.length;i+=2){const v=s[i];if(last<0&&v>=0)ups++;last=v;max=Math.max(max,Math.abs(v));frames++}}return{rate,frames,max,hz:frames?ups*rate/frames:0}})()`);
