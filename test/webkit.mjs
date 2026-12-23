@@ -35,7 +35,7 @@ const text = id => page.evaluate(i => document.getElementById(i).textContent, id
 // One of these: how much memory the browser's processes use, in MB
 const memory = async () => {
   const { execFileSync } = await import('node:child_process');
-  return execFileSync('ps', ['-eo', 'rss=,args=']).toString().split('\n').filter(l => l.includes('WebKitWebProcess') || l.includes('WPEWebProcess'))
+  return execFileSync('ps', ['-eo', 'rss=,comm=']).toString().split('\n').filter(l => l.includes('WebKitWebProces') || l.includes('WPEWebProcess'))
     .reduce((m, l) => Math.max(m, parseInt(l) / 1000), 0);
 };
 
@@ -47,12 +47,12 @@ try {
   const cut = '/' + files[players[0]].url;
   server.cut[cut] = 5e6;
   await page.click(players.length > 1 ? '#keep-all' : '#keep-one');
-  let most = 0;
+  let most = await memory(), first = most;
   const watch = setInterval(async () => { most = Math.max(most, await memory()); }, 300);
   await page.waitForFunction(n => document.querySelectorAll('#kept .play').length === n && document.getElementById('keep-progress').hidden, players.length, { timeout: 120000 });
   clearInterval(watch);
   check(`${players.length} kept, after a break at 5 MB (resumed at ${server.ranges})`, server.ranges.length === 1 && server.ranges[0] >= 4e6, server.ranges);
-  console.log(`webkit: at most ${most.toFixed(0)} MB in one process; ${await text('keep-room')}`);
+  console.log(`webkit: ${first.toFixed(0)} MB before, at most ${most.toFixed(0)} MB while keeping; ${await text('keep-room')}`);
   await page.waitForTimeout(300); await shot('kept');
   await context.close();
 
