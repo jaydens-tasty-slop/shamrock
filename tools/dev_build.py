@@ -71,9 +71,9 @@ class Build:
         self.log = folder / "build.log"
         self.env = os.environ | {"VERSION": version, "SOURCE_DATE_EPOCH": str(epoch),
                                  "TC": args.cc}
-        # this PC's folders stay out of what assert() and the like name
-        # without the second switch the SL6806's power-off only waits for the watchdog
+        # without this switch the SL6806's power-off only waits for the watchdog
         off = "-DYP4_REAL_POWEROFF " if args.player in SL6806_FIRM else ""
+        # this PC's folders stay out of what assert() and the like name
         self.defines = (f"EXTRA_DEFINES=-D{SWITCHES[args.player]}_RECOVERY_WATCHDOG {off}"
                         f"-ffile-prefix-map={source}=. -ffile-prefix-map={folder}=build")
         folder.mkdir(parents=True, exist_ok=True)
