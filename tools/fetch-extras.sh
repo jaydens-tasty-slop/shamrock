@@ -4,8 +4,8 @@
 # are a prerelease's file, so the repository stays small.
 set -eu
 cd "$(dirname "$0")/.."
-tag=test-files-261223
-sum=dd6171664625d579f3da8b547d06286ad3c1a71064a7388ad5efe45c3fa5f0f2
+tag=test-files-261223b
+sum=503081afe0a722febdbbaaab9dde62c0fc4af080bdea001fe60650c2514eaf70
 mkdir -p build/packages
 rm -rf build/packages/test-files
 mkdir build/packages/test-files
