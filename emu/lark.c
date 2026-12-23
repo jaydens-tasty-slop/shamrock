@@ -825,8 +825,8 @@ struct lark *lark_new(const struct lark_board *board, uint8_t *flash,
     m->flash_size = XIP_SIZE;
     m->lr = 0xffffffffu;
     m->cpuid = 0x410fc241u;
-    /* The boot ROM: at least this much, as calls into it are known up to 0xb0d
-     * (L-F-0025). Its size isn't. */
+    /* The boot ROM's size isn't known. It is at least this: its routine that
+     * reads the eFuses starts at 0xb0c. */
     m->rom_size = 0x1000;
     m->irqs = 64;
     m->systick_ref_hz = CLK32M;
