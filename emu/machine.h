@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* What a CPU core and a player's hardware say to each other. The hardware
+ * (SoC, board) is plain C with no knowledge of the core that runs it; the
+ * core maps RAM and flash itself and sends everything else to io_read and
+ * io_write. Time is guest nanoseconds. */
+#ifndef SHAMROCK_MACHINE_H
+#define SHAMROCK_MACHINE_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define NEVER UINT64_MAX
+
+enum stop_reason { RUNNING, STOP_POWER_OFF, STOP_DOWNLOAD_MODE, STOP_WATCHDOG,
+                   STOP_REBOOT, STOP_FAULT };
+
+struct machine {
+    /* memory the core runs from */
+    uint8_t *ram;   uint32_t ram_base, ram_size;
+    uint8_t *flash; uint32_t flash_base, flash_size;
+    /* the state the core starts in */
+    uint32_t entry, sp, lr, vtor, cpuid;
+    unsigned irqs;
+    uint32_t systick_ref_hz;        /* the external SysTick clock */
+
+    /* set by the core: guest time now (ns), and an interrupt line's level */
+    uint64_t now;
+    uint32_t irq_level[8];
+    bool irq_changed;
+
+    /* set by the hardware */
+    uint32_t cpu_hz;                /* follows the clock registers */
+    uint32_t flash_fetch_ns;        /* one uncached 32-bit flash fetch */
+    uint64_t next_event;            /* when to call run_events */
+    enum stop_reason stop;
+
+    uint32_t (*io_read)(struct machine *, uint32_t addr, unsigned size);
+    void (*io_write)(struct machine *, uint32_t addr, uint32_t v, unsigned size);
+    void (*run_events)(struct machine *);
+    void (*key)(struct machine *, const char *name, bool down);
+    void (*touch)(struct machine *, int id, int x, int y, bool down);
+
+    /* outputs */
+    struct panel *panel;
+    struct sdcard *card;
+    unsigned brightness;            /* 0..100 */
+    void (*audio)(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate);
+    void (*log)(void *ctx, const char *text);
+    void *ctx;
+    int64_t wall_epoch;             /* the clock at guest time 0, s since 1970,
+                                       local time */
+};
+
+static inline void irq_line(struct machine *m, unsigned n, bool level)
+{
+    uint32_t bit = 1u << (n & 31), old = m->irq_level[n >> 5];
+    m->irq_level[n >> 5] = level ? old | bit : old & ~bit;
+    if (m->irq_level[n >> 5] != old)
+        m->irq_changed = true;
+}
+
+/* Guest memory for DMA: a pointer to n bytes at addr, or NULL. */
+static inline uint8_t *guest_ptr(struct machine *m, uint32_t addr, uint32_t n)
+{
+    if (addr - m->ram_base < m->ram_size && n <= m->ram_size - (addr - m->ram_base))
+        return m->ram + (addr - m->ram_base);
+    if (addr - m->flash_base < m->flash_size &&
+        n <= m->flash_size - (addr - m->flash_base))
+        return m->flash + (addr - m->flash_base);
+    return NULL;
+}
+
+void machine_log(struct machine *m, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
+/* A player: takes the 2 MiB-style flash image (kept, not copied) and an SD
+ * card image (NULL: no card). */
+struct machine *yp3_new(uint8_t *flash, uint32_t flash_size,
+                        uint8_t *card, uint32_t card_bytes);
+void machine_free(struct machine *m);
+/* As after a reset: RAM and registers. */
+void machine_reset(struct machine *m);
+#endif

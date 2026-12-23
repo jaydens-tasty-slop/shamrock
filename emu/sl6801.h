@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* The SL6801 SoC, as far as Rockbox's own drivers use it. */
+#ifndef SHAMROCK_SL6801_H
+#define SHAMROCK_SL6801_H
+#include "machine.h"
+
+struct sl6801;
+/* What differs per board. */
+struct sl6801_board {
+    unsigned width, height, col_offset, row_offset;
+    bool normal_inverted;
+    uint32_t stock_firm_len;        /* what the partition table says; it names
+                                       the board to Rockbox */
+    /* ADC channel n, 12 bits */
+    unsigned (*adc)(struct sl6801 *s, unsigned channel);
+    /* A plain input pad nothing here drives: its level, given the pull
+     * (-1 down, 0 none, 1 up). */
+    bool (*pad)(struct sl6801 *s, unsigned bank, unsigned pin, int pull);
+    void (*key)(struct sl6801 *s, const char *name, bool down);
+};
+struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
+                          uint32_t flash_size, uint8_t *card, uint32_t card_bytes);
+struct machine *sl6801_machine(struct sl6801 *s);
+/* The PMU's key input (the centre key). */
+void sl6801_pmu_key(struct sl6801 *s, bool down);
+/* The board's own bits: which keys are down. */
+extern uint32_t *sl6801_keys(struct sl6801 *s);
+#endif
