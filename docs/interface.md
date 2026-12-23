@@ -9,7 +9,7 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
                                    onAudio, onStatus, onExit });
 ```
 
-- `player`: `"yp3"`, `"yp3-t28m"`, `"yp4"`, `"m7"`, `"ts17"` or `"ts28"`.
+- `player`: `"yp3"`, `"yp3-t28m"`, `"yp4"`, `"m7"`, `"d30"`, `"ts17"` or `"ts28"`.
 - `file`: the build as downloaded (a release `.tar.xz`, or a dev build's file
   in the same format), a Uint8Array and its name. The emulator unpacks it. `once`:
   the page doesn't need the bytes again, so they are moved to the worker, not copied.

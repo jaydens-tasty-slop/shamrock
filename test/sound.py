@@ -64,6 +64,7 @@ FILES = {"yp3": (["run 7000", *press("up", "left"), *press("select")], press("se
          "yp3-t28m": (["run 18000", *tap(90, 36), "run 3000", *tap(120, 75)], tap(120, 75)),
          "yp4": (["run 8000", *press("select")], press("select")),
          "m7": (["run 8000", *press("select", ms=120)], press("select", ms=120)),
+         "d30": (["run 8000", *tap(120, 100)], tap(120, 100)),
          "ts17": (["run 7000", *press("power"), *press("select")], press("select")),
          "ts28": (["run 8000", *tap(90, 36), "run 1500", *tap(120, 75)], tap(120, 75))}
 

@@ -3,7 +3,7 @@
 """Builds one Rockbox commit for the page's list of dev builds.
 
     tools/dev_build.py --rockbox REPO --branch BRANCH [--commit COMMIT]
-        --player yp3t28m|yp4|m7|ts17|ts28 --cc PREFIX [--card DIR] [--jobs N]
+        --player yp3t28m|yp4|m7|d30|ts17|ts28 --cc PREFIX [--card DIR] [--jobs N]
 
 Makes build/dev/VERSION/: the package Shamrock opens and the archive of the
 source it was built from. The build runs in what that archive unpacks to, so
@@ -31,15 +31,15 @@ ROOT = Path(__file__).resolve().parent.parent
 FLASH = 2 * 1024 * 1024
 FIRM, CODECS, END = 0xE000, 0xE0000, 0x150000   # as the source's tools/yp3/package.py
 # The SL6806's players: the firmware, by board, and the codecs, 1 MiB
-SL6806_FIRM, SL6806_AREA = {"yp4": 0x10000, "m7": 0xC000}, 0x100000
+SL6806_FIRM, SL6806_AREA = {"yp4": 0x10000, "m7": 0xC000, "d30": 0x10000}, 0x100000
 # A build names where they go (a CPU address); one from before 2026-12-23 has them here
 SL6806_MARK, SL6806_XIP, SL6806_CODECS = "__xip_codec_area", 0xC00000, 0x100000
 # The Lark chip's players: a rescue stub, which no package has, then Rockbox
 LARK_STUB, LARK_FIRM, LARK_END = 0x14000, 0x15000, 0x1BB000
-RAM_MB = {"yp3": 1, "yp3t28m": 1, "yp4": 1, "m7": 1, "ts17": 4, "ts28": 4}
-TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "yp4": "YP4", "m7": "M7",
+RAM_MB = {"yp3": 1, "yp3t28m": 1, "yp4": 1, "m7": 1, "d30": 1, "ts17": 4, "ts28": 4}
+TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "yp4": "YP4", "m7": "M7", "d30": "D30",
           "ts17": "TS17", "ts28": "TS28"}
-SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "yp4": "YP3", "m7": "YP3",
+SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "yp4": "YP3", "m7": "YP3", "d30": "YP3",
             "ts17": "TS17", "ts28": "TS28"}     # of their config
 
 

@@ -30,7 +30,7 @@ try {
 
   // 844 is the whole screen; about 664 is left inside Safari's bars.
   for (const h of [844, 664])
-    for (const p of ['yp3', 'yp3-t28m', 'yp4', 'm7', 'ts17', 'ts28']) {
+    for (const p of ['yp3', 'yp3-t28m', 'yp4', 'm7', 'd30', 'ts17', 'ts28']) {
       await size(390, h, 3, true); await go('?fake&player=' + p);
       const g = await geometry();
       check(`${p} at 390x${h}: whole scale ${g.scale}, fits, no scroll, thumb-sized keys`,
@@ -84,7 +84,7 @@ try {
   check('the list says not to flash them', (await js(`document.getElementById('list-dev').previousElementSibling.textContent`)).includes("don't flash"));
 
   const status = () => js(`(n => n.hidden ? '' : n.textContent)(document.getElementById('player-status'))`);
-  for (const p of ['YP4', 'M7']) {
+  for (const p of ['YP4', 'M7', 'D30']) {
     await go('?fake&player=' + p.toLowerCase());
     check(`${p}: the list says it isn't released`, await status() === p + ': in development, not released.', await status());
   }
@@ -226,7 +226,7 @@ try {
   if (PART === 'wide') {
   await size(844, 390, 3, true); await go('?fake&player=yp3'); await sleep(200); let g = await geometry();
   check('phone on its side fits', Math.abs(g.scale - Math.round(g.scale)) < .001 && !g.scroll && g.bottom >= 0, g); await tap('#start'); await sleep(700); await shot('landscape');
-  for (const p of ['yp3', 'yp4', 'm7', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, g.scale > 1 && Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p);
+  for (const p of ['yp3', 'yp4', 'm7', 'd30', 'ts17', 'ts28']) { await size(1280, 800, 1, false); await go('?fake&player=' + p); await sleep(200); g = await geometry(); check(`desktop ${p} fits, scale ${g.scale}`, g.scale > 1 && Number.isInteger(g.scale) && !g.scroll && g.bottom >= 0, g); await js(`document.getElementById('start').click()`); await sleep(1500); await shot('desktop-' + p);
     const glass = await js(`(()=>{const r=parseFloat(getComputedStyle(document.getElementById('screen')).borderRadius)||0;return {radius:r*devicePixelRatio,hidden:document.getElementById('glass').hidden}})()`);
     check(`${p}'s corners`, p === 'yp4' ? glass.radius === 64 * g.scale && !glass.hidden : !glass.radius && glass.hidden, glass);
     if (p === 'yp4') {

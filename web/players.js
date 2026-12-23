@@ -83,6 +83,20 @@ export const PLAYERS = {
                 Backspace: ['back'], KeyP: ['power'], End: ['power'] },
     help: 'Arrows, Enter for the center key, Esc or M for Home, Backspace Back (held in Now Playing: stop), + and − volume, P Power.',
   },
+  'd30': {
+    title: 'D30',
+    status: 'in development, not released',
+    screen: { width: 240, height: 296 },
+    touch: true,
+    body: { color: '#26262c', edge: '#55555f', radius: 22 },
+    keys: [
+      { key: 'power', label: 'Power' },
+      { key: 'voldown', label: 'Vol −' },
+      { key: 'volup', label: 'Vol +' },
+    ],
+    keyboard: { ...VOLUME, Backspace: ['power'], Escape: ['power'], KeyP: ['power'], End: ['power'] },
+    help: 'Click the screen to touch it. + and − for volume, Esc or P for Power: a tap is Back, held Home.',
+  },
   'ts17': {
     title: 'TS17',
     screen: { width: 128, height: 160, inches: 1.8, guess: true },

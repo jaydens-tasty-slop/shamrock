@@ -14,6 +14,9 @@ struct sl6801_board {
     bool normal_inverted;
     unsigned lcd_byte_ns, lcd_div;  /* a byte of a frame's time at that divider */
     bool sl6806;                    /* the chip */
+    bool lcd_quad;                  /* the panel's bus: commands in a header */
+    unsigned panel_reset;           /* the pin, if not the chip's usual */
+    unsigned i2c_bus;               /* the one its I2C chip is on */
     uint32_t firm;                  /* where the firmware is in the flash */
     uint32_t stock_firm_len;        /* what the partition table says; it names
                                        the board to Rockbox (the SL6801's) */
@@ -33,7 +36,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
 struct machine *sl6801_machine(struct sl6801 *s);
 /* The PMU's key input (the centre key). */
 void sl6801_pmu_key(struct sl6801 *s, bool down);
-/* The chips on the tuner's I2C bus, freed with the machine; sl6801_i2c: the
+/* The chips on the board's i2c_bus, freed with the machine; sl6801_i2c: the
  * one at an address, or NULL. */
 void sl6801_attach_i2c(struct sl6801 *s, struct i2c_device *d);
 struct i2c_device *sl6801_i2c(struct sl6801 *s, uint8_t address);

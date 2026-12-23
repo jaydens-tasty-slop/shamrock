@@ -25,7 +25,7 @@
 #define MS 1000000ull
 
 enum { EV_LCD, EV_DAC, EV_ADC, EV_PMU, EV_SLOW_CLOCK, EV_WATCHDOG, EV_SD,
-       EV_I2C, EV_KEY_LONG, EV_XFER, EV_USB, EVENTS };
+       EV_I2C, EV_I2C1, EV_KEY_LONG, EV_XFER, EV_USB, EVENTS };
 
 struct chip {
     uint32_t ram_size, rom_size;
@@ -60,7 +60,7 @@ struct sl6801 {
     uint32_t keys;
     uint32_t high[6];               /* output pins by bank */
     struct musb *usb;
-    struct i2c_device *i2c, *talking;   /* on the bus; answered the START */
+    struct i2c_device *i2c, *talking[2];    /* on its bus; answered the START */
     uint32_t sd_lba, sd_flags;      /* the data command under way */
     bool pmu_key_down, cable;
     uint64_t dac_end;               /* when the DAC's FIFO last ran dry */
@@ -317,8 +317,15 @@ static void lcd_start(struct sl6801 *s, uint32_t control)
     uint32_t n = R(s, LCD(0x28)) + 1;
     int ch;
 
-    if (!(control & 8))
-        panel_command(p, R(s, LCD(0x24)));
+    if (s->board->lcd_quad && (control >> 2 & 3) == 3) {
+        /* a command and its four parameters at once */
+        uint32_t v = R(s, LCD_FIFO);
+        uint8_t b[4] = { v, v >> 8, v >> 16, v >> 24 };
+        panel_command(p, R(s, LCD(0x2c)) >> 8);
+        panel_data(p, b, 4);
+    } else if (!(control & 8)) {        /* the quad bus's header: 02 00 command 00 */
+        panel_command(p, R(s, LCD(0x24)) >> (s->board->lcd_quad ? 16 : 0));
+    }
     if (control & 4 || !(control & 2)) {
         R(s, LCD_STATUS) |= LCD_DONE;
         return;
@@ -628,8 +635,8 @@ static uint32_t gpio_input(struct sl6801 *s, unsigned bank)
 static void pins_set(struct sl6801 *s, unsigned bank, uint32_t pins, bool high)
 {
     s->high[bank] = high ? s->high[bank] | pins : s->high[bank] & ~pins;
-    if (s->chip->panel_reset / 32 == bank && !high &&
-        pins >> s->chip->panel_reset % 32 & 1)
+    unsigned reset = s->board->panel_reset ? s->board->panel_reset : s->chip->panel_reset;
+    if (reset / 32 == bank && !high && pins >> reset % 32 & 1)
         panel_reset(s->m.panel);
     if (s->board->out)
         s->board->out(s, bank, pins, high);
@@ -645,31 +652,32 @@ static bool gpio_write(struct sl6801 *s, uint32_t a, uint32_t v)
     return false;
 }
 
-/* ---- I2C (0x40089000) ---- */
-#define I2C(r)      (0x40089000u + (r))
+/* ---- I2C: two buses, the second the SL6806's ---- */
+#define I2C(bus, r) (0x40089000u + 0x1000u * (bus) + (r))
 #define I2C_GO      0x80000000u
 #define I2C_NACK    (1u << 15)
 enum { I2C_START = 1, I2C_READ = 2, I2C_STOP = 8 };
 
-static void i2c_command(struct sl6801 *s, uint32_t v)
+static void i2c_command(struct sl6801 *s, unsigned bus, uint32_t v)
 {
-    uint8_t byte = R(s, I2C(8));
-    unsigned bits = v & (I2C_START | I2C_READ) || s->talking ? 9 : 1;
+    struct i2c_device **talking = &s->talking[bus];
+    uint8_t byte = R(s, I2C(bus, 8));
+    unsigned bits = v & (I2C_START | I2C_READ) || *talking ? 9 : 1;
 
-    R(s, I2C(4)) = v;
+    R(s, I2C(bus, 4)) = v;
     if (v & I2C_START) {
-        s->talking = i2c_start(s->i2c, byte);
-        if (!s->talking)
-            R(s, I2C(0x10)) |= I2C_NACK;
+        *talking = i2c_start(bus == s->board->i2c_bus ? s->i2c : NULL, byte);
+        if (!*talking)
+            R(s, I2C(bus, 0x10)) |= I2C_NACK;
     } else if (v & I2C_READ) {
-        R(s, I2C(0xc)) = s->talking ? s->talking->read(s->talking) : 0xff;
-    } else if (s->talking) {            /* else a STOP alone, after a NACK */
-        s->talking->write(s->talking, byte);
+        R(s, I2C(bus, 0xc)) = *talking ? (*talking)->read(*talking) : 0xff;
+    } else if (*talking) {              /* else a STOP alone, after a NACK */
+        (*talking)->write(*talking, byte);
     }
     if (v & I2C_STOP)
-        s->talking = NULL;
-    schedule(s, EV_I2C, s->m.now +
-             bits * 1000000000ull / (24000000u >> ((R(s, I2C(0)) & 0xf) + 1)));
+        *talking = NULL;
+    schedule(s, EV_I2C + bus, s->m.now +
+             bits * 1000000000ull / (24000000u >> ((R(s, I2C(bus, 0)) & 0xf) + 1)));
 }
 
 /* ---- the watchdog ---- */
@@ -779,14 +787,14 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
         R(s, a) = v;
         watchdog(s);
         return;
-    case I2C(0):
+    case I2C(0, 0): case I2C(1, 0):
         R(s, a) = v & ~I2C_GO;          /* its reset is over at once */
         return;
-    case I2C(4):
+    case I2C(0, 4): case I2C(1, 4):
         if (v & I2C_GO)
-            i2c_command(s, v);
+            i2c_command(s, a >= I2C(1, 0), v);
         return;
-    case I2C(0x10):
+    case I2C(0, 0x10): case I2C(1, 0x10):
         R(s, a) &= ~v;
         return;
     }
@@ -832,7 +840,9 @@ static void run_events(struct machine *m)
             break;
         case EV_WATCHDOG: m->stop = STOP_WATCHDOG; break;
         case EV_SD: sd_done(s); break;
-        case EV_I2C: R(s, I2C(4)) &= ~(I2C_GO | I2C_START | I2C_STOP); break;
+        case EV_I2C: case EV_I2C1:
+            R(s, I2C(ev - EV_I2C, 4)) &= ~(I2C_GO | I2C_START | I2C_STOP);
+            break;
         case EV_XFER:
             R(s, XFER_CTRL) |= XFER_DONE;
             xfer_line(s);
