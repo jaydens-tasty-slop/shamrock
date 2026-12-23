@@ -7,7 +7,6 @@
 // combos: one-tap buttons for key chords, or for a long hold (hold: ms).
 // keyboard: KeyboardEvent.code -> key names.
 // status: what the page says about the player's Rockbox, unless it is released.
-// shortestPress: ms a tapped key stays down, for firmware that looks less often.
 // realMips: full speed in million instructions/s, if measured, for "% of real".
 
 const VOLUME = { Equal: ['volup'], NumpadAdd: ['volup'], PageUp: ['volup'],
@@ -53,15 +52,10 @@ export const PLAYERS = {
       { key: 'menu', label: 'M', name: 'Menu' },
       { key: 'back', label: 'Back' },
     ],
-    combos: [
-      { label: 'Home', keys: ['up', 'left'], hint: 'Up + Left' },
-      { label: 'Files', keys: ['select', 'up'], hint: 'Center + Up, in Now Playing' },
-      { label: 'Stop', keys: ['select', 'down'], hint: 'Center + Down, in Now Playing' },
-    ],
     keyboard: { ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'], ArrowRight: ['right'],
-                Enter: ['select'], Space: ['select'], Escape: ['up', 'left'], KeyH: ['up', 'left'],
+                Enter: ['select'], Space: ['select'], Escape: ['menu'], KeyH: ['menu'],
                 KeyM: ['menu'], Backspace: ['back'] },
-    help: 'Arrows, Enter for the center key, Esc for Home, M Menu, Backspace Back.',
+    help: 'Arrows, Enter for the center key, Esc or M for Home, Backspace Back: held in Now Playing, it stops.',
   },
   'm7': {
     title: 'M7',
@@ -77,17 +71,11 @@ export const PLAYERS = {
       { key: 'voldown', label: 'Vol −' },
       { key: 'volup', label: 'Vol +' },
     ],
-    combos: [       // the touch keys report one at a time
-      { label: 'Home', keys: ['volup', 'left'], hint: 'Vol + and Left' },
-      { label: 'Files', keys: ['power', 'volup'], hint: 'Power + Vol +, in Now Playing' },
-      { label: 'Stop', keys: ['power', 'voldown'], hint: 'Power + Vol −, in Now Playing' },
-    ],
     keyboard: { ...VOLUME, ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'],
                 ArrowRight: ['right'], Enter: ['select'], Space: ['select'],
-                Escape: ['volup', 'left'], KeyH: ['volup', 'left'], KeyM: ['menu'],
+                Escape: ['menu'], KeyH: ['menu'], KeyM: ['menu'],
                 Backspace: ['back'], KeyP: ['power'], End: ['power'] },
-    help: 'Arrows, Enter for the center key, Esc for Home, M Menu, Backspace Back, + and − volume, P Power.',
-    shortestPress: 120,     // it reads the touch keys every 100 ms
+    help: 'Arrows, Enter for the center key, Esc or M for Home, Backspace Back (held in Now Playing: stop), + and − volume, P Power.',
   },
   'ts17': {
     title: 'TS17',
