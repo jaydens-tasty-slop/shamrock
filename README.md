@@ -4,8 +4,8 @@ An emulator for cheap MP3 players that boots real, unmodified Rockbox firmware
 images in the browser. You see the player's screen, press its keys and hear its
 sound. A headless program does the same for tests.
 
-**Early test.** The YP3 runs, and from dev builds the YP3-T28M and the TS28: their
-menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
+**Early test.** The YP3 runs, and from dev builds the TS17, the YP3-T28M and the TS28:
+the last two's menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
 Opus stutter in the YP3-T28M's first dev build, as they did on the player; that is
 fixed in Rockbox since.
 
@@ -17,13 +17,13 @@ Works on the YP3, checked in Chromium on a PC:
 - Playing WAV, FLAC, MP3, Vorbis, AAC and Opus: what comes out matches ffmpeg's
   decode of the same file (`test/sound.py`).
 
-On an iPhone 12 only the speed test has run, and it is fast enough for all three
+On an iPhone 12 only the speed test has run, and it is fast enough for them all
 (`docs/cpu-core.md`). Not tested yet: the players themselves there, Firefox, and the sound against a recording
 of a real player.
 
 Not there: the radio, the microphone (it records silence), Bluetooth and USB.
 Speeds are close to the player's, not exact, so don't use it to measure how fast
-the firmware is. The TS28's caches aren't modelled: its code in flash and in the
+the firmware is. The TS17's and TS28's caches aren't modelled: their code in flash and in the
 large RAM runs faster than on the player. On the YP3-T28M, eleven functions that run from flash take within 3% of the
 time they take on a YP3-T28M (`test/flashtime.c`); reading data from flash is
 charged 6% too much. The card, the display and code in RAM with other memory
@@ -55,6 +55,7 @@ own open drivers use.
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
     node test/page.mjs              # the page alone, with a stand-in emulator
+    test/fetch_dev.py               # the site takes every player's dev build (jq)
     test/flashtime.c                # a plugin that times code in flash, here and on a player
 
 `cpu_vs_qemu.py` needs `make build/cputest`, qemu-system-arm and arm-none-eabi-gcc.
@@ -63,7 +64,7 @@ own open drivers use.
 
 - `emu/`: the emulator, in C. `cpu.c`, `decode.c`, `fpu.c`: the processor. `sl6801.c`: the
   chip of the YP3 and the YP3-T28M. `yp3.c`, `yp3t28m.c`: their boards. `lark.c`: the
-  chip of the TS28. `ts28.c`: its board. `machine.h` is what lies between them.
+  chip of the TS17 and the TS28. `tengsen.c`: their boards. `machine.h` is what lies between them.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.
 

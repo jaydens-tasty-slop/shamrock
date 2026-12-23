@@ -3,7 +3,7 @@
 """Builds one Rockbox commit for the page's list of dev builds.
 
     tools/dev_build.py --rockbox REPO --branch BRANCH [--commit COMMIT]
-        --player yp3t28m|ts28 --cc PREFIX [--card DIR] [--jobs N]
+        --player yp3t28m|ts17|ts28 --cc PREFIX [--card DIR] [--jobs N]
 
 Makes build/dev/VERSION/: the package Shamrock opens and the archive of the
 source it was built from. The build runs in what that archive unpacks to, so
@@ -32,9 +32,9 @@ FLASH = 2 * 1024 * 1024
 FIRM, CODECS, END = 0xE000, 0xE0000, 0x150000   # as the source's tools/yp3/package.py
 # The Lark chip's players: a rescue stub, which no package has, then Rockbox
 LARK_STUB, LARK_FIRM, LARK_END = 0x14000, 0x15000, 0x1BB000
-RAM_MB = {"yp3": 1, "yp3t28m": 1, "ts28": 4}
-TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "ts28": "TS28"}
-SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "ts28": "TS28"}     # of their config
+RAM_MB = {"yp3": 1, "yp3t28m": 1, "ts17": 4, "ts28": 4}
+TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "ts17": "TS17", "ts28": "TS28"}
+SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "ts17": "TS17", "ts28": "TS28"}  # of their config
 
 
 def git(repo: Path, *args: str) -> str:
@@ -60,7 +60,7 @@ class Build:
     def __init__(self, args: argparse.Namespace, version: str, epoch: int,
                  source: Path, folder: Path) -> None:
         self.player, self.jobs, self.cc = args.player, args.jobs, args.cc
-        self.lark = args.player == "ts28"
+        self.lark = args.player in ("ts17", "ts28")
         self.source, self.folder = source, folder
         self.log = folder / "build.log"
         self.env = os.environ | {"VERSION": version, "SOURCE_DATE_EPOCH": str(epoch),

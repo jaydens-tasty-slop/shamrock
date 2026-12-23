@@ -108,6 +108,7 @@ void machine_log(struct machine *m, const char *fmt, ...)
  * keeps both. */
 struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *yp3t28m_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
+struct machine *ts17_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *ts28_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 
 /* The SoC's: frees the machine; and as after a reset, RAM and registers. */

@@ -40,6 +40,22 @@ export const PLAYERS = {
     keyboard: { ...VOLUME, KeyP: ['power'], End: ['power'] },
     help: 'Click the screen to touch it. + and − for volume, P for Power.',
   },
+  'ts17': {
+    title: 'TS17',
+    screen: { width: 128, height: 160 },
+    touch: false,
+    body: { color: '#2b2a2e', edge: '#55525c', radius: 24 },
+    pad: { up: 'M', down: '↩', left: '⏮', right: '⏭', center: '⏯' },
+    keys: [
+      { key: 'voldown', label: 'Vol −' },
+      { key: 'volup', label: 'Vol +' },
+      { key: 'power', label: 'Power' },
+    ],
+    keyboard: { ...VOLUME, ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'],
+                ArrowRight: ['right'], Enter: ['select'], Space: ['select'], Escape: ['power'],
+                KeyH: ['power'], KeyP: ['power'], End: ['power'] },
+    help: 'Arrows, Enter for the center key, + and − volume, Esc or P for Power: a tap is Home.',
+  },
   'ts28': {
     title: 'TS28',
     screen: { width: 240, height: 320 },

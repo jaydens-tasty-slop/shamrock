@@ -14,8 +14,13 @@ while read -r tag; do
     version=${tag#dev-}
     source=shamrock-dev-source-$version.tar.xz
     rm -rf "build/packages/$tag"
-    gh release download "$tag" --repo "$repo" --dir "build/packages/$tag" \
-        --pattern 'shamrock-dev-yp3*.tar.xz' --pattern 'shamrock-dev-ts*.tar.xz'
+    # every player's package, without the source (large, and only linked to)
+    gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' |
+    grep -v "^$source\$" > build/dev-packages
+    while read -r package; do
+        gh release download "$tag" --repo "$repo" --dir "build/packages/$tag" \
+            --pattern "$package" < /dev/null
+    done < build/dev-packages
     python3 tools/builds.py add --dev \
         --source "https://github.com/$repo/releases/download/$tag/$source" \
         "build/packages/$tag"/*.tar.xz

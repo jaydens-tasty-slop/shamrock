@@ -9,7 +9,7 @@ const emu = await createEmulator({ player, file: { name, bytes }, card,
                                    onAudio, onStatus, onExit });
 ```
 
-- `player`: `"yp3"`, `"yp3-t28m"` or `"ts28"`.
+- `player`: `"yp3"`, `"yp3-t28m"`, `"ts17"` or `"ts28"`.
 - `file`: the build as downloaded (a release `.tar.xz`, or a dev build's file
   in the same format), a Uint8Array and its name. The emulator unpacks it.
 - `card`: what `saveCard()` returned earlier for the same file, all of it, the

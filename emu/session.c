@@ -11,6 +11,7 @@ static const struct player {
 } players[] = {
     { "yp3", "yp3", 2u << 20, yp3_new },
     { "yp3-t28m", "yp3t28m", 2u << 20, yp3t28m_new },
+    { "ts17", "ts17", 4u << 20, ts17_new },
     { "ts28", "ts28", 4u << 20, ts28_new },
 };
 const uint32_t session_flash_size = 4u << 20;
