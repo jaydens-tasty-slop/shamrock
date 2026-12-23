@@ -4,11 +4,12 @@
 emulator of its own, and keeps pictures: for a look at what a package holds
 before it goes online.
 
-    test/everything.py PLAYER PACKAGE.tar.xz OUT [--only TEXT] [--jobs N]
+    test/everything.py PLAYER PACKAGE.tar.xz OUT [--only TEXT] [--jobs N] [--song MP3]
 
 It drives the package as it is, without a dev shell: Rockbox's shortcuts, put
 on the card, are one press away. A player that stops, or a plugin that leaves
-the list as it was, fails; a theme fails when it changes nothing. OUT gets the
+the list as it was, fails; a theme fails when it changes nothing or a song
+chosen under it can't be heard. OUT gets the
 sheets (plugins-N.png, themes-N.png) for all that only an eye can tell. Viewers
 are left out: they want a file. A player with keys also goes through the whole
 list of themes in one run. Needs build/shamrock, ffmpeg, numpy and Pillow."""
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
-from sound import ROOT, press, tap
+from sound import ROOT, press, read, tap
 
 BOOT = "run 9000"
 HOME = {"yp3": press("up", "left"), "yp4": press("menu"), "m7": press("menu", ms=120),
@@ -103,6 +104,7 @@ def main() -> None:
     p.add_argument("package", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--only", default="", help="plugins and themes with this in their path")
+    p.add_argument("--song", type=Path, help="for Now Playing; a tone if not given")
     p.add_argument("--jobs", type=int, default=4)
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -115,9 +117,11 @@ def main() -> None:
              and "/viewers/" not in n]
     themes = sorted((n for n in names if n.startswith(".rockbox/themes/") and n.endswith(".cfg")),
                     key=str.lower)      # as Rockbox lists them
-    song = a.out / "song.mp3"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:duration=120",
-                    "-metadata", "title=A song", "-metadata", "artist=Somebody", song], check=True)
+    song = a.song or a.out / "song.mp3"
+    if not a.song:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:duration=120",
+                        "-metadata", "title=A song", "-metadata", "artist=Somebody", song],
+                       check=True)
     player = Player(a.player, plain, a.out)
     failed = []
 
@@ -135,14 +139,20 @@ def main() -> None:
     def theme(cfg: str) -> tuple[str, list[Image.Image]]:
         """Chosen from the list, then a song from that list: its Now Playing"""
         name = Path(cfg).stem
+        sound = a.out / f"{name}.wav"
         song_too = player.item(0) if player.touch else [*press("up", ms=120), *player.item(0)]
         (before, *after), state = player.run(
             name, [("file", "/song.mp3"), ("file", "/" + cfg)],
-            [*player.item(1), "run 12000", "fb", *song_too, "run 6000", "fb"], {"song.mp3": song})
+            [*player.item(1), "run 12000", "fb", *song_too, "run 6000", f"wav {sound}", "run 2000",
+             "wav -", "fb"], {"song.mp3": song})
+        heard = read(sound)
+        sound.unlink()
         if state != "running":
             failed.append(f"{name}: the player is {state}")
         elif name not in PLAIN and differ(before, after[0]) < SAME:
             failed.append(f"{name}: nothing changed")
+        elif len(heard) < 1.5 * 44100 or abs(heard).max() < .005:
+            failed.append(f"{name}: no song")
         return name, after
 
     with ThreadPoolExecutor(a.jobs) as pool:

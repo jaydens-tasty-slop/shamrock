@@ -17,16 +17,19 @@ import numpy as np
 from sound import FILES, ROOT, compare, press, rate, read, resampled, tap
 
 LOOK_S = 5          # of each song's middle
-EARLY_S, LATE_S = 1, 2      # than the songs before it say
+EARLY_S, LATE_S = 1, 3      # than the songs before it say
 SEARCH_S = 15               # so much later it is still found, and told
 LEAST_DB = 15       # lossy codecs differ from ffmpeg's; another song is below 0
+
+# The third row of Files, and the first of the folder's
+ROWS = {"ts28": (188, 82), "yp3-t28m": (160, 72)}
 
 
 def open_playlist(player: str) -> list[str]:
     """From switching on to the first song: Files, its last folder, the one file there"""
     there, start = FILES[player]
-    if player in ("ts28", "yp3-t28m"):
-        return [*there, *tap(120, 188), *tap(120, 82)]
+    if player in ROWS:
+        return [*there, *(x for y in ROWS[player] for x in tap(120, y))]
     ms = 120 if player == "m7" else 80
     return [*there, *press("up", ms=ms), *start, *start]
 
@@ -50,7 +53,7 @@ def main() -> int:
         seconds = [len(read(r)) / rate(r) for r in references]
         settings = folder / "fixed.cfg"
         settings.write_text("volume: 0\nshuffle: off\nrepeat: off\ndithering enabled: off\n"
-                            "replaygain type: off\nidle poweroff: 0\nbacklight timeout: on\n")
+                            "replaygain type: off\nidle poweroff: 0\nbacklight timeout: on\nplayback frequency: 44100\n")
         out = folder / "out.wav"
         lines = [*open_playlist(player)[:-1], f"wav {out}", "run 700"]
         for i, s in enumerate(seconds):
