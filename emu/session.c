@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "session.h"
+
+static const struct player {
+    const char *name;
+    struct machine *(*create)(uint8_t *flash, uint32_t size, struct sdcard *card);
+} players[] = {
+    { "yp3", yp3_new },
+};
+const uint32_t session_flash_size = 2u << 20;
+
+const char *session_start(struct session *s, const char *player, struct package *p,
+                          int64_t wall_epoch)
+{
+    static char error[160];
+    const struct player *found = NULL;
+
+    memset(s, 0, sizeof *s);
+    for (size_t i = 0; i < sizeof players / sizeof *players; i++)
+        if (!strcmp(players[i].name, player))
+            found = &players[i];
+    if (!found)
+        snprintf(error, sizeof error, "Shamrock can't run this player yet.");
+    else if (p->target[0] && strcmp(p->target, player))
+        snprintf(error, sizeof error, "This package is for another player (%s).",
+                 p->target);
+    else
+        error[0] = 0;
+    if (error[0]) {
+        free(p->flash);
+        sdcard_free(p->card);
+        return error;
+    }
+    s->package = *p;
+    s->m = found->create(p->flash, p->flash_size, p->card);
+    s->m->wall_epoch = wall_epoch;
+    s->cpu = cpu_new(s->m);
+    return NULL;
+}
+
+void session_free(struct session *s)
+{
+    if (s->cpu)
+        cpu_free(s->cpu);
+    if (s->m)
+        machine_free(s->m);
+    memset(s, 0, sizeof *s);
+}
+
+bool session_run(struct session *s, uint64_t until)
+{
+    while (s->m->now < until && !s->m->stop) {
+        cpu_run(s->cpu, until);
+        if (s->m->stop == STOP_REBOOT) {
+            machine_reset(s->m);
+            cpu_reset(s->cpu);
+        }
+    }
+    return !s->m->stop;
+}
+
+const char *session_end_reason(const struct session *s)
+{
+    switch (s->m->stop) {
+    case RUNNING:
+    case STOP_REBOOT:           return "running";
+    case STOP_POWER_OFF:        return "power off";
+    case STOP_DOWNLOAD_MODE:    return "download mode";
+    case STOP_WATCHDOG:         return "the watchdog reset the player";
+    case STOP_FAULT:            return "the firmware crashed";
+    }
+    return "";
+}

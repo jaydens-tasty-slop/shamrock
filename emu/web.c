@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* What the web worker calls. One player per wasm instance. */
+#include <stdlib.h>
+#include <string.h>
+#include "panel.h"
+#include "session.h"
+
+#define EXPORT(name) __attribute__((export_name(#name), used)) name
+#define AUDIO_FRAMES 16384u
+
+static struct package_reader *reader;
+static struct session s;
+static uint16_t *view;
+static unsigned seen_brightness = ~0u;
+static int16_t audio[AUDIO_FRAMES * 2];
+static unsigned audio_n, audio_rate;
+
+void *EXPORT(shamrock_alloc)(unsigned n) { return malloc(n); }
+void EXPORT(shamrock_dealloc)(void *p) { free(p); }
+
+/* Loading: strings returned are NULL or an error. */
+void EXPORT(load_begin)(unsigned card_mib)
+{
+    reader = package_begin(session_flash_size, (uint64_t)card_mib << 20);
+}
+const char *EXPORT(load_feed)(const uint8_t *p, unsigned n) { return package_feed(reader, p, n); }
+
+static void on_audio(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate)
+{
+    (void)ctx;
+    audio_rate = rate;
+    if (frames > AUDIO_FRAMES - audio_n)
+        frames = AUDIO_FRAMES - audio_n;
+    memcpy(audio + audio_n * 2, stereo, frames * 4);
+    audio_n += frames;
+}
+
+const char *EXPORT(start)(const char *player, double wall_epoch)
+{
+    struct package p;
+    const char *error = package_end(reader, &p);
+    reader = NULL;
+    if (!error)
+        error = session_start(&s, player, &p, (int64_t)wall_epoch);
+    if (error)
+        return error;
+    s.m->audio = on_audio;
+    view = malloc(s.m->panel->width * s.m->panel->height * sizeof *view);
+    return NULL;
+}
+
+/* Up to guest time `ms`: 1 while the player is on. */
+int EXPORT(run)(double ms) { return session_run(&s, (uint64_t)(ms * 1e6)); }
+const char *EXPORT(end_reason)(void) { return session_end_reason(&s); }
+
+/* The picture, or NULL when it is the one from the last call. */
+const uint16_t *EXPORT(frame)(void)
+{
+    if (!s.m->panel->changed && s.m->brightness == seen_brightness)
+        return NULL;
+    s.m->panel->changed = false;
+    seen_brightness = s.m->brightness;
+    panel_view(s.m->panel, view);
+    return view;
+}
+unsigned EXPORT(width)(void) { return s.m->panel->width; }
+unsigned EXPORT(height)(void) { return s.m->panel->height; }
+unsigned EXPORT(brightness)(void) { return s.m->brightness; }
+
+void EXPORT(key)(const char *name, int down) { s.m->key(s.m, name, down); }
+void EXPORT(touch)(int id, int x, int y, int down)
+{
+    if (s.m->touch)
+        s.m->touch(s.m, id, x, y, down);
+}
+
+/* Sound made since the last audio_take: frames of stereo 16-bit. */
+const int16_t *EXPORT(audio_data)(void) { return audio; }
+unsigned EXPORT(audio_rate_hz)(void) { return audio_rate; }
+unsigned EXPORT(audio_take)(void)
+{
+    unsigned n = audio_n;
+    audio_n = 0;
+    return n;
+}
+
+double EXPORT(instructions)(void) { return cpu_instructions(s.cpu); }
+double EXPORT(guest_ms)(void) { return s.m->now / 1e6; }
+double EXPORT(idle_ms)(void) { return cpu_idle(s.cpu) / 1e6; }
+
+/* The card, for saving: blocks, and one 64 KiB chunk (NULL: zeros). */
+unsigned EXPORT(card_blocks)(void) { return s.m->card->blocks; }
+const uint8_t *EXPORT(card_chunk)(unsigned i) { return s.m->card->chunks[i]; }

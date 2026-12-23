@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Runs shamrock.wasm against the wall clock.
+
+const CARD_MIB = 1024;
+const STEP_MS = 4;          // guest time between looks at the clock
+const BUSY_MS = 12;         // work this long, then let messages in
+const LATE_MS = 60;         // further behind than this is given up
+const FRAME_MS = 15;
+
+let x, running = false, over = false;
+let origin = 0;             // performance.now() at guest time 0
+let shown = 0, underruns = 0;
+let timer = 0, queued = false;
+
+const status = (stage, progress) => postMessage({ type: 'status', stage, progress });
+const bytes = (p, n) => new Uint8Array(x.memory.buffer, p, n);
+
+function text(p) {
+  const all = new Uint8Array(x.memory.buffer, p);
+  return new TextDecoder().decode(all.slice(0, all.indexOf(0)));
+}
+function withText(s, use) {
+  const b = new TextEncoder().encode(s + '\0'), p = x.shamrock_alloc(b.length);
+  bytes(p, b.length).set(b);
+  try { return use(p); } finally { x.shamrock_dealloc(p); }
+}
+function check(error) { if (error) throw new Error(text(error)); }
+
+async function start({ player, file, card, epoch }) {
+  if (card) throw new Error("Opening a card image isn't supported yet.");
+  status('Starting', 0);
+  const url = new URL('shamrock.wasm', import.meta.url);
+  const env = { env: { emscripten_notify_memory_growth() {} },
+                wasi_snapshot_preview1: new Proxy({}, { get: () => () => 52 }) };
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('The emulator could not be loaded.');
+  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), env);
+  x = instance.exports;
+  x._initialize?.();
+
+  const PIECE = 1 << 18, p = x.shamrock_alloc(PIECE);
+  x.load_begin(CARD_MIB);
+  for (let at = 0; at < file.bytes.length; at += PIECE) {
+    const piece = file.bytes.subarray(at, at + PIECE);
+    bytes(p, piece.length).set(piece);
+    check(x.load_feed(p, piece.length));
+    status('Unpacking', at / file.bytes.length);
+  }
+  x.shamrock_dealloc(p);
+  check(withText(player, name => x.start(name, epoch)));
+  postMessage({ type: 'ready' });
+  resume();
+}
+
+function resume() {
+  if (running || over || !x) return;
+  running = true;
+  origin = performance.now() - x.guest_ms();
+  again(0);
+}
+
+// One turn is due at a time, whatever pause and resume do.
+function again(ms) {
+  if (queued) return;
+  clearTimeout(timer);
+  if (ms) timer = setTimeout(turn, ms);
+  else { queued = true; wake.port2.postMessage(0); }
+}
+
+function report(now) {
+  const m = { type: 'tick', stats: { instructions: x.instructions(), guestMs: x.guest_ms(),
+                                     idleMs: x.idle_ms(), underruns } };
+  const move = [];
+  if (now - shown >= FRAME_MS || over) {
+    const p = x.frame();
+    if (p) {
+      const width = x.width(), height = x.height();
+      const pixels = new Uint16Array(x.memory.buffer, p, width * height).slice();
+      m.frame = { width, height, pixels, brightness: x.brightness() / 100 };
+      move.push(pixels.buffer);
+    }
+    shown = now;
+  }
+  const rate = x.audio_rate_hz(), frames = x.audio_take();
+  if (frames) {
+    m.audio = new Int16Array(x.memory.buffer, x.audio_data(), frames * 2).slice();
+    m.rate = rate;
+    move.push(m.audio.buffer);
+  }
+  postMessage(m, move);
+}
+
+function turn() {
+  if (!running) return;
+  const began = performance.now();
+  let now = began;
+  while (now - began < BUSY_MS && x.guest_ms() < now - origin) {
+    if (!x.run(Math.min(x.guest_ms() + STEP_MS, now - origin))) {
+      running = false;
+      over = true;
+      report(now);
+      postMessage({ type: 'exit', reason: text(x.end_reason()) });
+      return;
+    }
+    now = performance.now();
+  }
+  if (now - origin - x.guest_ms() > LATE_MS) {
+    origin = now - x.guest_ms();
+    underruns++;
+  }
+  report(now);
+  // behind: go on at once (a message, not a timer, so nothing is added)
+  again(now - origin - x.guest_ms() > 1 ? 0 : STEP_MS);
+}
+const wake = new MessageChannel();
+wake.port1.onmessage = () => { queued = false; turn(); };
+
+function saveCard() {
+  const image = new Uint8Array(x.card_blocks() * 512);
+  for (let i = 0; i < image.length >> 16; i++) {
+    const p = x.card_chunk(i);
+    if (p) image.set(bytes(p, 65536), i << 16);
+  }
+  postMessage({ type: 'card', image }, [image.buffer]);
+}
+
+onmessage = async ({ data: m }) => {
+  try {
+    switch (m.type) {
+      case 'start': await start(m); break;
+      case 'key': withText(m.name, p => x.key(p, m.down)); break;
+      case 'touch': x.touch(m.id, m.x, m.y, m.down); break;
+      case 'pause': running = false; break;
+      case 'resume': resume(); break;
+      case 'saveCard': saveCard(); break;
+    }
+  } catch (e) {
+    running = false;
+    postMessage({ type: 'error', message: e.message });
+  }
+};
