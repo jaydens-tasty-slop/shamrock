@@ -351,6 +351,7 @@ async function start() {
   if (emu) return;
   if (outdated()) { sessionStorage.setItem(UPDATED, '1'); location.reload(); return; }
   const job = current;                  // another build may be picked meanwhile
+  let again = '';
   starting = true;
   const live = () => job === current;
   try {
@@ -382,11 +383,23 @@ async function start() {
     if (document.hidden) setPaused(true);
   } catch (err) {
     console.error(err);
-    if (live()) overlay("It didn't start", `${err.message || err} Tap to try again.`, { error: true });
+    const here = live() && err.cause && await keptOf(job);
+    if (here && live()) {
+      choose(here, { push: false });
+      again = `${job.build.title} can't be downloaded now, so this is the build you kept.`;
+    } else if (live()) overlay("It didn't start", `${err.message || err} Tap to try again.`, { error: true });
   } finally {
     starting = false;
     if (!live()) ready();
   }
+  if (again) { await start(); note(again); }
+}
+
+// The newest kept build of the player whose build couldn't be downloaded
+async function keptOf({ playerId, build }) {
+  const here = (await shelf()).filter(e => e.keep && e.whole && e.playerId === playerId && e.build.id !== build?.id);
+  const newest = builds.find(b => here.some(e => e.build.id === b.id));
+  return newest && { playerId, build: newest, full: here.find(e => e.build.id === newest.id).full };
 }
 
 // Saves the card and stops the emulator. letGo resolves when that is done.

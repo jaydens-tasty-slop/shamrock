@@ -17,7 +17,8 @@ for (let i = 0; i < args.length; i += 2) {
 }
 // the test music, if tools/builds.py extras put it in web/
 const listed = await readFile(new URL('../web/builds.json', import.meta.url), 'utf8').then(JSON.parse, () => ({}));
-server.serve['/builds.json'] = JSON.stringify({ extras: listed.extras, builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-23', kind: 'release', source: 'https://example.com/', files }] });
+server.serve['/builds.json'] = JSON.stringify({ extras: listed.extras, builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-23', kind: 'release', source: 'https://example.com/', files },
+  { id: 'other', title: 'Rockbox, not kept', date: '2026-12-01', kind: 'dev', source: 'https://example.com/', files: { [Object.keys(files)[0]]: { url: 'other.tar', size: 1000, sha256: '0'.repeat(64) } } }] });
 server.serve['/version.js'] = version();
 
 let failed = 0;
@@ -53,6 +54,7 @@ try {
   const watch = setInterval(async () => { most = Math.max(most, await memory()); }, 300);
   await page.waitForFunction(n => document.querySelectorAll('#kept .play').length === n && document.getElementById('keep-progress').hidden, players.length, { timeout: 120000 });
   clearInterval(watch);
+  check('a file is asked for by its checksum: no cache has an older one', players.every(p => files[p].sha256.startsWith(server.asked['/sub/' + files[p].url] || '?')), server.asked);
   check(`${players.length} kept, after a break at 5 MB (resumed at ${server.ranges})`, server.ranges.length === 1 && server.ranges[0] >= 4e6, server.ranges);
   console.log(`webkit: ${first.toFixed(0)} MB before, at most ${most.toFixed(0)} MB while keeping; ${await text('keep-room')}`);
   await page.waitForTimeout(300); await shot('kept');
@@ -67,6 +69,14 @@ try {
   await context.close();
 
   server.down = true;
+  await open(`?build=other&player=${players[0]}`);
+  await context.setOffline(true);
+  const began = Date.now(); await page.click('#start');
+  await page.waitForFunction(() => document.getElementById('start').hidden || document.getElementById('start').classList.contains('error'), null, { timeout: 30000 });
+  console.log(`webkit: it started ${Date.now() - began} ms after the tap`);
+  await page.waitForTimeout(500); await shot('kept-instead');
+  check('a build that is not here: the kept one starts, and the page says so', await page.evaluate(() => document.getElementById('start').hidden) && !(await text('build-sub')).includes('not kept') && (await text('card-note')).includes('the build you kept'), [await text('build-sub'), await text('start-sub'), await text('card-note')]);
+  await context.close();
   for (const p of players) {
     await open('?player=' + p);
     await page.click('#start');

@@ -85,6 +85,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
     node test/page.mjs              # the page alone, with a stand-in emulator
     node test/webkit.mjs PLAYER PACKAGE   # keeping builds, in Safari's engine (playwright)
+    node test/live.mjs, test/update.mjs   # the published page: a new visitor's, and one kept from before an update
     test/fetch_dev.py               # the site takes every player's dev build (jq)
     test/package_player.py          # which player a package is for
     test/flashtime.c                # a plugin that times code in flash, here and on a player
