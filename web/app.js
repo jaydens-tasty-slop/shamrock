@@ -65,8 +65,9 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
-$('speed-test').addEventListener('click', async () => {
+for (const id of ['speed-test', 'picker-speed-test']) $(id).addEventListener('click', async () => {
   setPaused(true);
+  $('picker').close();
   const { speedTest } = await import(EMULATOR);
   openSpeedTest(speedTest);
 });
@@ -425,7 +426,7 @@ function choose(next, { push = true } = {}) {
   if (b && push) history.replaceState(null, '', linkTo(b, next.playerId, next.full));
   if (next.file && push) history.replaceState(null, '', location.pathname + (params.has('fake') ? '?fake' : ''));
   $('build-name').textContent = p.title;
-  $('build-sub').textContent = b ? `${b.title} · ${b.date}` : next.file ? next.file.name : 'Pick a build';
+  $('build-sub').textContent = b ? `${b.date} · ${b.title}` : next.file ? next.file.name : 'Pick a build';
   $('dev-note').hidden = b?.kind !== 'dev';
   $('help').textContent = p.help;
   showRunning(false); $('speed').textContent = '';

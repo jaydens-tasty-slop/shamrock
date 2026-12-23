@@ -94,6 +94,11 @@ try {
     await shot('speed-' + h);
   }
   await js(`document.getElementById('close-speed').click()`);
+  await tap('#start'); await until(`document.getElementById('start').hidden`, 'running');
+  check('the header shows the whole date', await js(`(()=>{const s=document.getElementById('build-sub'),r=document.createRange();r.setStart(s.firstChild,0);r.setEnd(s.firstChild,10);return s.textContent.startsWith('2026-')&&r.getBoundingClientRect().right<=s.getBoundingClientRect().right})()`));
+  await shot('running-header');
+  await tap('#open-picker'); await js(`document.getElementById('picker-speed-test').click()`); await until(`document.querySelectorAll('.result').length === 3`, 'results');
+  check('the speed test is in the picker while a build runs', await js(`document.getElementById('speed-dialog').open && !document.getElementById('picker').open && document.getElementById('start-title').textContent === 'Paused'`));
   const names = await js(`(async()=>{const m=await import('./speed-test.js');return m.browserName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1')})()`);
   check('an iPhone is named', names === 'Safari 26.1, iOS 18.6', names);
   }
