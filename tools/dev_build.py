@@ -3,7 +3,7 @@
 """Builds one Rockbox commit for the page's list of dev builds.
 
     tools/dev_build.py --rockbox REPO --branch BRANCH [--commit COMMIT]
-        --player yp3t28m --cc PREFIX [--card DIR] [--jobs N]
+        --player yp3t28m|ts28 --cc PREFIX [--card DIR] [--jobs N]
 
 Makes build/dev/VERSION/: the package Shamrock opens and the archive of the
 source it was built from. The build runs in what that archive unpacks to, so
@@ -20,6 +20,7 @@ import datetime
 import hashlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,8 +30,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FLASH = 2 * 1024 * 1024
 FIRM, CODECS, END = 0xE000, 0xE0000, 0x150000   # as the source's tools/yp3/package.py
-RAM_MB = {"yp3": 1, "yp3t28m": 1}
-TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M"}
+# The Lark chip's players: a rescue stub, which no package has, then Rockbox
+LARK_STUB, LARK_FIRM, LARK_END = 0x14000, 0x15000, 0x1BB000
+RAM_MB = {"yp3": 1, "yp3t28m": 1, "ts28": 4}
+TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "ts28": "TS28"}
+SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "ts28": "TS28"}     # of their config
 
 
 def git(repo: Path, *args: str) -> str:
@@ -55,13 +59,14 @@ def make_source(repo: Path, commit: str, name: str, out: Path) -> None:
 class Build:
     def __init__(self, args: argparse.Namespace, version: str, epoch: int,
                  source: Path, folder: Path) -> None:
-        self.player, self.jobs = args.player, args.jobs
+        self.player, self.jobs, self.cc = args.player, args.jobs, args.cc
+        self.lark = args.player == "ts28"
         self.source, self.folder = source, folder
         self.log = folder / "build.log"
         self.env = os.environ | {"VERSION": version, "SOURCE_DATE_EPOCH": str(epoch),
                                  "TC": args.cc}
         # this PC's folders stay out of what assert() and the like name
-        self.defines = (f"EXTRA_DEFINES=-DYP3_RECOVERY_WATCHDOG "
+        self.defines = (f"EXTRA_DEFINES=-D{SWITCHES[args.player]}_RECOVERY_WATCHDOG "
                         f"-ffile-prefix-map={source}=. -ffile-prefix-map={folder}=build")
         folder.mkdir(parents=True, exist_ok=True)
         if not (folder / "Makefile").exists():
@@ -80,13 +85,14 @@ class Build:
     def make(self, *args: str, check: bool = True) -> None:
         self.run(["make", f"-j{self.jobs}", self.defines, *args], check)
 
-    def everything(self) -> tuple[Path, Path, Path]:
-        """The ELF, the codecs in flash and the card's folder"""
+    def everything(self) -> tuple[Path, Path | None, Path]:
+        """The ELF, the codecs in flash if they go there, and the card's folder"""
         b = self.folder
-        elf, codecs = b / "rockbox.elf", b / "lib/rbcodec/codecs/xip/codecs.flash"
+        elf = b / "rockbox.elf"
+        codecs = None if self.lark else b / "lib/rbcodec/codecs/xip/codecs.flash"
         self.make(str(b / "lang_enum.h"), check=False)  # before what includes it
-        self.make(str(elf), str(codecs))
-        self.make("-k", check=False)    # a few plugins are too big for the player
+        self.make(*(str(f) for f in (elf, codecs) if f))
+        self.make("-k", check=self.lark)    # a few plugins are too big for the YP3s
         self.make("NODEPS=1", "fulltar")
         card = b / "card"
         if card.exists():
@@ -101,7 +107,15 @@ class Build:
         shutil.rmtree(card / ".rockbox/debug", ignore_errors=True)     # the link map
         return elf, codecs, card
 
-    def flash(self, elf: Path, codecs: Path) -> bytes:
+    def flash(self, elf: Path, codecs: Path | None) -> tuple[int, bytes]:
+        """Where the firmware goes in the flash, and what"""
+        if codecs is None:
+            out = self.folder / "flash.bin"
+            self.run([f"{self.cc}objcopy", "-O", "binary", elf, out])
+            image = out.read_bytes()
+            if image[8:12] != b"RBRS" or LARK_STUB + len(image) > LARK_END:
+                raise SystemExit("no rescue stub before the firmware, or it doesn't fit")
+            return LARK_FIRM, image[LARK_FIRM - LARK_STUB:]
         erased, out = self.folder / "erased.bin", self.folder / "flash.bin"
         erased.write_bytes(b"\xff" * FLASH)
         self.run([sys.executable, self.source / "tools/yp3/package.py", elf, erased, out])
@@ -109,7 +123,17 @@ class Build:
         if CODECS + len(data) > END:
             raise SystemExit("the codecs don't fit")
         image[CODECS:CODECS + len(data)] = data
-        return bytes(image[FIRM:END])
+        return FIRM, bytes(image[FIRM:END])
+
+
+def check_theme(player: str, source: Path, card: Path) -> None:
+    """A touch player's first start loads its config's theme."""
+    if player == "yp3":
+        return      # its config names the YP3-T28M's
+    config = source / f"firmware/export/config/{SWITCHES[player].lower()}.h"
+    theme = re.search(r'^#define DEFAULT_THEME +"(.+)"', config.read_text(), re.MULTILINE)
+    if theme and not (card / f".rockbox/themes/{theme[1]}.cfg").exists():
+        raise SystemExit(f"no {theme[1]} theme on the card: give its files with --card")
 
 
 def check_private(package: Path) -> None:
@@ -121,14 +145,14 @@ def check_private(package: Path) -> None:
         raise SystemExit(f"{home.decode()} is in {', '.join(named)}")
 
 
-def write_package(out: Path, manifest: str, flash: bytes, card: Path, epoch: int) -> None:
+def write_package(out: Path, manifest: str, at: int, flash: bytes, card: Path, epoch: int) -> None:
     with tarfile.open(out, "w:xz", format=tarfile.GNU_FORMAT) as t:
         def add(name: str, data: bytes) -> None:
             info = tarfile.TarInfo(name)
             info.size, info.mtime = len(data), epoch
             t.addfile(info, io.BytesIO(data))
         add("MANIFEST", manifest.encode())
-        add(f"flash/{FIRM:#010x}.bin", flash)
+        add(f"flash/{at:#010x}.bin", flash)
         for f in sorted(card.rglob("*")):
             if f.is_file():
                 add(f"card/{f.relative_to(card)}", f.read_bytes())
@@ -173,12 +197,13 @@ def main() -> None:
     elf, codecs, card = build.everything()
     if args.card:
         shutil.copytree(args.card, card, dirs_exist_ok=True)
+    check_theme(args.player, tree, card)
     manifest = (f"target={args.player}\nversion={version}\n"
                 f"title=Rockbox dev build for the {TITLES[args.player]}: "
                 "emulator only, don't flash\n"
                 f"branch={args.branch}\ncommit={commit}\n")
     package = out / f"shamrock-dev-{args.player}-{version}.tar.xz"
-    write_package(package, manifest, build.flash(elf, codecs), card, epoch)
+    write_package(package, manifest, *build.flash(elf, codecs), card, epoch)
     check_private(package)
     rocks = sum(1 for _ in (card / ".rockbox/rocks").rglob("*.rock"))
     print(f"{rocks} plugins; built from {args.branch} {commit[:10]}")
