@@ -4,7 +4,7 @@
 # each with the address of its source. Needs gh, and GH_TOKEN on GitHub.
 set -eu
 cd "$(dirname "$0")/.."
-KEEP=10
+KEEP=3          # all six players' packages take some 280 MB, and a Pages site 1 GB
 repo=jaydens-tasty-slop/shamrock
 mkdir -p build/packages
 gh release list --repo "$repo" --limit 200 --json tagName,isPrerelease,publishedAt \

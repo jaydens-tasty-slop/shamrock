@@ -56,4 +56,4 @@ the small package at `url` (`tools/slim.py`) and offers `full`.
 
 A dev build is `tools/dev_build.py`'s, published by `tools/publish_dev.sh` as a
 prerelease of this repository with the archive of its exact source. The site
-takes the newest 10 (`tools/fetch-dev.sh`).
+takes the newest 3 (`tools/fetch-dev.sh`).
