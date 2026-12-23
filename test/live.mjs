@@ -70,7 +70,8 @@ try {
     const at = async sel => page.locator(sel).first().boundingBox(), press = async (x, y, wait = 1500) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(wait); };
     if (await page.locator('.pad').count()) {
       const pad = await at('.pad'), key = (x, y) => press(pad.x + pad.width * x, pad.y + pad.height * y);
-      if (await page.locator('.combos .key').count()) { const k = await at('.combos .key'); await press(k.x + k.width / 2, k.y + k.height / 2, 1500); }
+      const home = p === 'ts17' ? '.key:text("Power")' : '.combos .key';
+      if (await page.locator(home).count()) { const k = await at(home); await press(k.x + k.width / 2, k.y + k.height / 2, 1500); }
       await key(.5, .5); await key(.5, .1); await key(.5, .5); await key(.5, .5);
       await page.waitForTimeout(4000);
       await page.evaluate(() => { heard.frames = heard.max = 0; }); await page.waitForTimeout(3000);
