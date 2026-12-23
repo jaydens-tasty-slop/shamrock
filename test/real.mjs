@@ -101,16 +101,17 @@ try {
     await js(`document.getElementById('keep-one').click()`);
     await until(`document.querySelectorAll('#kept .play').length===1&&document.getElementById('keep-progress').hidden`, 'the build kept', 60);
     browser.down = true;
-    await go('?player=yp3'); await boot(); await home(); await press('select');
-    const without = await picture(); await shot('real-offline');
-    check('a kept build runs without a connection', await js(`document.getElementById('start').hidden`));
+    // Rockbox drops keys that come while it still draws its welcome screen
+    const files = async () => { await go('?player=yp3'); await boot(); await sleep(1000); const first = await picture(), menu = await home(); return [first, menu, await press('select')]; };
+    const [first, menu, without] = await files(); await shot('real-offline');
+    check('a kept build runs without a connection', first !== menu && menu !== without);
     browser.down = false;
     await go('?player=yp3'); await tap('#open-picker'); await sleep(300);
     await js(`document.getElementById('extras-add').click()`);
     await until(`!document.getElementById('picker').open`, 'the test files');
     browser.down = true;
-    await go('?player=yp3'); await boot(); await home(); await press('select');
-    check('test files are on the card, also without a connection', await picture() !== without); await shot('real-offline-extras');
+    const [, again, withFiles] = await files();
+    check('test files are on the card, also without a connection', again === menu && withFiles !== without); await shot('real-offline-extras');
     errors.length = 0;
   }
   if (PART === 'list') {
