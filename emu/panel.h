@@ -12,6 +12,7 @@ struct panel {
     uint16_t *pixels;               /* width * height, RGB565 */
     bool on, asleep, inverted, changed;
     bool tearing_out;               /* its TE output is on */
+    uint64_t te_period_ns, te_high_ns;
     /* vertical scroll: scroll_rows from scroll_top on show panel memory
      * from row scroll_start on; the rest stays */
     unsigned scroll_top, scroll_rows, scroll_start;

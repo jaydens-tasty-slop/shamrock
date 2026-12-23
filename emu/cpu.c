@@ -41,7 +41,7 @@ struct cpu {
     uint32_t other_sp;              /* the stack pointer not in use */
     uint32_t control, primask, faultmask, basepri;
     unsigned exception;             /* IPSR */
-    struct region ram, flash;
+    struct region ram, ram2, flash;
 
     int64_t left;                   /* cycles until the slice ends */
     bool leave;                     /* end the slice after this instruction */
@@ -119,8 +119,11 @@ static void written(void *core, uint32_t addr, uint32_t n)
     struct cpu *c = core;
     if (!n)
         return;
+    addr = unalias(c->m, addr);
     if (addr - c->ram.base < c->ram.size)
         drop_code(&c->ram, addr - c->ram.base, n);
+    else if (addr - c->ram2.base < c->ram2.size)
+        drop_code(&c->ram2, addr - c->ram2.base, n);
     else if (addr - c->flash.base < c->flash.size)
         drop_code(&c->flash, addr - c->flash.base, n);
 }
@@ -155,15 +158,26 @@ static void look_around(struct cpu *c)
         c->leave = true;
 }
 
+/* n bytes of RAM at a, or NULL; *g: which. */
+static uint8_t *ram_at(struct cpu *c, uint32_t a, uint32_t n, struct region **g)
+{
+    a = unalias(c->m, a);
+    *g = a - c->ram.base < c->ram.size ? &c->ram : &c->ram2;
+    return a - (*g)->base < (*g)->size && n <= (*g)->size - (a - (*g)->base)
+           ? (*g)->mem + (a - (*g)->base) : NULL;
+}
+
 static uint32_t slow_read(struct cpu *c, uint32_t a, unsigned size)
 {
     struct machine *m = c->m;
+    struct region *g;
+    const uint8_t *p = ram_at(c, a, size, &g);
+    if (p)
+        return get(p, size);
     if (a - c->flash.base <= c->flash.size - size) {
         c->left -= (int64_t)c->fetch * 2;
         return get(c->flash.mem + (a - c->flash.base), size);
     }
-    if (a - c->ram.base <= c->ram.size - size)
-        return get(c->ram.mem + (a - c->ram.base), size);
     if (a >> 20 == 0xe00)
         return scs_read(c, a & ~3u) >> (a & 3) * 8;
     if (is_io(m, a)) {
@@ -182,9 +196,11 @@ static uint32_t slow_read(struct cpu *c, uint32_t a, unsigned size)
 static void slow_write(struct cpu *c, uint32_t a, uint32_t v, unsigned size)
 {
     struct machine *m = c->m;
-    if (a - c->ram.base <= c->ram.size - size) {
-        memcpy(c->ram.mem + (a - c->ram.base), &v, size);
-        drop_code(&c->ram, a - c->ram.base, size);
+    struct region *g;
+    uint8_t *p = ram_at(c, a, size, &g);
+    if (p) {
+        memcpy(p, &v, size);
+        drop_code(g, p - g->mem, size);
     } else if (a >> 20 == 0xe00) {
         scs_write(c, a, v, size);
     } else if (is_io(m, a)) {
@@ -314,8 +330,10 @@ static void take(struct cpu *c, unsigned e)
     uint32_t sp = c->r[13], align = sp >> 2 & 1, at = (sp - size) & ~7u;
     uint32_t frame[8] = { c->r[0], c->r[1], c->r[2], c->r[3], c->r[12], c->r[14],
                           c->pc, psr(c) | align << 9 };
+    struct region *g;
+    uint8_t *stack = ram_at(c, at, size, &g);
 
-    if (at - c->ram.base > c->ram.size - size) {
+    if (!stack) {
         lock_up(c, "no stack for an exception");
         return;
     }
@@ -326,8 +344,8 @@ static void take(struct cpu *c, unsigned e)
             fpu_enter(c);
         c->control &= ~FPCA;
     }
-    memcpy(c->ram.mem + (at - c->ram.base), frame, 32);
-    drop_code(&c->ram, at - c->ram.base, 32);
+    memcpy(stack, frame, 32);
+    drop_code(g, stack - g->mem, 32);
     c->r[14] = EXC_RETURN | (fp ? 0 : 0x10) | (thread ? 8 : 0) | (on_psp ? 4 : 0);
     if (on_psp) {
         c->r[13] = c->other_sp;
@@ -370,19 +388,21 @@ static void return_from_exception(struct cpu *c, uint32_t how)
         c->control |= 2;
     }
     uint32_t at = c->r[13];
-    if (at - c->ram.base > c->ram.size - size) {
+    struct region *g;
+    const uint8_t *stack = ram_at(c, at, size, &g);
+    if (!stack) {
         lock_up(c, "no frame to return to");
         return;
     }
     if (fp && !(c->fpccr & LSPACT)) {
-        memcpy(c->fpu.s, c->ram.mem + (at + 32 - c->ram.base), 64);
-        c->fpu.scr = get(c->ram.mem + (at + 96 - c->ram.base), 4) & FPSCR_BITS;
+        memcpy(c->fpu.s, stack + 32, 64);
+        c->fpu.scr = get(stack + 96, 4) & FPSCR_BITS;
         c->left -= 17;
     }
     if (fp)
         c->fpccr &= ~LSPACT;
     c->control = (c->control & ~FPCA) | (fp ? FPCA : 0);
-    memcpy(frame, c->ram.mem + (at - c->ram.base), 32);
+    memcpy(frame, stack, 32);
     memcpy(c->r, frame, 16);
     c->r[12] = frame[4];
     c->r[14] = frame[5];
@@ -824,12 +844,16 @@ static void run_slice(struct cpu *c)
     uint8_t *const ram = c->ram.mem;
     const uint8_t *const ram_has_ops = c->ram.has_ops;
     const uint32_t ram_base = c->ram.base, ram_size = c->ram.size;
+    uint8_t *const ram2 = c->ram2.mem;
+    const uint8_t *const ram2_has_ops = c->ram2.has_ops;
+    /* where a word can begin in it; 0 without one */
+    const uint32_t ram2_base = c->ram2.base, ram2_size = c->ram2.size ? c->ram2.size - 3 : 0;
     uint32_t n = c->n, z = c->z, cy = c->c, v = c->v;
     int64_t left = c->left;
     uint64_t count = 0;
     struct region *g;
     struct op *op, *next;
-    uint32_t fetch, target, a, b, x;
+    uint32_t fetch, busy, target, a, b, x;     /* busy: ~0 where cycles count */
     unsigned fn;
 
     target = c->pc;
@@ -848,7 +872,7 @@ static void run_slice(struct cpu *c)
                          if (left <= 0) goto out; \
                          NEXT; } while (0)
 /* From flash the CPU's own cycles pass while the next word is fetched. */
-#define COST(o)     (fetch ? (int64_t)fetch * (o)->len : (o)->cost)
+#define COST(o)     (((o)->cost & busy) + (o)->len * fetch)
 /* After a slow access: a fault undoes nothing, so it comes before the results. */
 #define AFTER_SLOW() do { left = c->left; if (c->fault) goto fault; \
                           if (c->leave) left_now = true; } while (0)
@@ -856,6 +880,8 @@ static void run_slice(struct cpu *c)
         a = (addr); \
         if (RAM_FAST(a, size)) { \
             type t_; memcpy(&t_, ram + (a - ram_base), size); to = (uint32_t)(int32_t)t_; \
+        } else if (a - ram2_base < ram2_size) { \
+            type t_; memcpy(&t_, ram2 + (a - ram2_base), size); to = (uint32_t)(int32_t)t_; \
         } else { \
             c->left = left; to = (uint32_t)(int32_t)(type)slow_read(c, a, size); \
             AFTER_SLOW(); \
@@ -866,6 +892,10 @@ static void run_slice(struct cpu *c)
             !(ram_has_ops[(a - ram_base) >> PAGE_SHIFT] | \
               ram_has_ops[(a - ram_base + size - 1) >> PAGE_SHIFT])) { \
             memcpy(ram + (a - ram_base), &x, size); \
+        } else if (a - ram2_base < ram2_size && \
+                   !(ram2_has_ops[(a - ram2_base) >> PAGE_SHIFT] | \
+                     ram2_has_ops[(a - ram2_base + size - 1) >> PAGE_SHIFT])) { \
+            memcpy(ram2 + (a - ram2_base), &x, size); \
         } else { \
             c->left = left; slow_write(c, a, x, size); \
             AFTER_SLOW(); \
@@ -1330,9 +1360,15 @@ static void run_slice(struct cpu *c)
         if (target - ram_base < ram_size) {
             g = &c->ram;
             fetch = 0;
+            busy = ~0u;
         } else if (target - c->flash.base < c->flash.size) {
             g = &c->flash;
             fetch = c->fetch;
+            busy = fetch ? 0 : ~0u;
+        } else if (target - c->ram2.base < c->ram2.size) {
+            g = &c->ram2;
+            fetch = 0;
+            busy = ~0u;
         } else {
             c->pc = target;
             raise_fault(c, BUSFAULT, CFSR_IBUS);
@@ -1441,6 +1477,8 @@ void cpu_run(struct cpu *c, uint64_t until)
 /* ---- setting up ---- */
 static void region_new(struct region *g, uint8_t *mem, uint32_t base, uint32_t size)
 {
+    if (!mem)
+        return;
     g->mem = mem;
     g->base = base;
     g->size = size;
@@ -1454,6 +1492,7 @@ struct cpu *cpu_new(struct machine *m)
     struct cpu *c = calloc(1, sizeof *c);
     c->m = m;
     region_new(&c->ram, m->ram, m->ram_base, m->ram_size);
+    region_new(&c->ram2, m->ram2, m->ram2_base, m->ram2_size);
     region_new(&c->flash, m->flash, m->flash_base, m->flash_size);
     m->core = c;
     m->written = written;
@@ -1461,12 +1500,18 @@ struct cpu *cpu_new(struct machine *m)
     return c;
 }
 
+static void region_free(struct region *g)
+{
+    if (g->ops)
+        free(g->ops - 1);
+    free(g->has_ops);
+}
+
 void cpu_free(struct cpu *c)
 {
-    free(c->ram.ops - 1);
-    free(c->flash.ops - 1);
-    free(c->ram.has_ops);
-    free(c->flash.has_ops);
+    region_free(&c->ram);
+    region_free(&c->ram2);
+    region_free(&c->flash);
     free(c);
 }
 
@@ -1478,11 +1523,14 @@ void cpu_reset(struct cpu *c)
     memset(c, 0, sizeof *c);
     c->m = m;
     c->ram = old.ram;
+    c->ram2 = old.ram2;
     c->flash = old.flash;
     c->instructions = old.instructions;
     c->idle = old.idle;
     c->time = m->now << NS_SHIFT;
     drop_code(&c->ram, 0, c->ram.size);
+    if (c->ram2.size)
+        drop_code(&c->ram2, 0, c->ram2.size);
     c->r[13] = m->sp;
     c->r[14] = m->lr;
     c->pc = m->entry & ~1u;

@@ -21,5 +21,6 @@ void session_free(struct session *s);
 bool session_run(struct session *s, uint64_t until);
 /* Why it is off, for a person. */
 const char *session_end_reason(const struct session *s);
+/* The most any player here has. */
 extern const uint32_t session_flash_size;
 #endif

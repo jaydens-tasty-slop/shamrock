@@ -4,9 +4,10 @@ An emulator for cheap MP3 players that boots real, unmodified Rockbox firmware
 images in the browser. You see the player's screen, press its keys and hear its
 sound. A headless program does the same for tests.
 
-**Early test.** The YP3 runs, and the YP3-T28M from a dev build: its menus answer
-taps, drags and swipes from the edges, and its keys. Vorbis, AAC and Opus stutter
-in its first dev build, as they did on the player; that is fixed in Rockbox since.
+**Early test.** The YP3 runs, and from dev builds the YP3-T28M and the TS28: their
+menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
+Opus stutter in the YP3-T28M's first dev build, as they did on the player; that is
+fixed in Rockbox since.
 
 Works on the YP3, checked in Chromium on a PC:
 
@@ -21,7 +22,8 @@ of a real player.
 
 Not there: the radio, the microphone (it records silence), Bluetooth and USB.
 Speeds are close to the player's, not exact, so don't use it to measure how fast
-the firmware is. Eleven functions that run from flash take within 3% of the
+the firmware is. The TS28's caches aren't modelled: its code in flash and in the
+large RAM runs faster than on the player. On the YP3-T28M, eleven functions that run from flash take within 3% of the
 time they take on a YP3-T28M (`test/flashtime.c`); reading data from flash is
 charged 6% too much. The card, the display and code in RAM with other memory
 traffic haven't been compared, and one build that stuttered with MP3 on a player
@@ -46,9 +48,10 @@ own open drivers use.
 
     test/cpu_vs_qemu.py             # the CPU against QEMU's, instruction by instruction
     node test/card.mjs PACKAGE      # the card's saved changes
-    test/sound.py yp3 PACKAGE       # decoded sound against ffmpeg's (numpy)
+    test/sound.py PLAYER PACKAGE    # decoded sound against ffmpeg's (numpy)
+    test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
     node test/real.mjs              # the page with a real build (Chromium)
-    node test/touch.mjs PACKAGE     # the page with a YP3-T28M build, by touch
+    node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/page.mjs              # the page alone, with a stand-in emulator
     test/flashtime.c                # a plugin that times code in flash, here and on a player
 
@@ -57,8 +60,8 @@ own open drivers use.
 ## Layout
 
 - `emu/`: the emulator, in C. `cpu.c`, `decode.c`, `fpu.c`: the processor. `sl6801.c`: the
-  chip of the YP3 and the YP3-T28M. `yp3.c`, `yp3t28m.c`: their boards. `machine.h`
-  is what lies between them.
+  chip of the YP3 and the YP3-T28M. `yp3.c`, `yp3t28m.c`: their boards. `lark.c`: the
+  chip of the TS28. `ts28.c`: its board. `machine.h` is what lies between them.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.
 

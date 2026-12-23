@@ -12,6 +12,8 @@ struct panel *panel_new(unsigned width, unsigned height, unsigned col_offset,
     p->col_offset = col_offset;
     p->row_offset = row_offset;
     p->normal_inverted = normal_inverted;
+    p->te_period_ns = 17000000;     /* measured on the YP3-T28M, about */
+    p->te_high_ns = 1000000;
     p->pixels = calloc(width * height, 2);
     panel_reset(p);
     return p;
@@ -109,7 +111,7 @@ void panel_data(struct panel *p, const uint8_t *b, unsigned n)
 
 bool panel_in_blank(const struct panel *p, uint64_t now_ns)
 {
-    return p->tearing_out && now_ns % 17000000 < 1000000;   /* measured, about */
+    return p->tearing_out && now_ns % p->te_period_ns < p->te_high_ns;
 }
 
 /* The visible row whose pixels row y shows. */

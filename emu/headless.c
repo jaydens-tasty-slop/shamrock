@@ -25,10 +25,10 @@ static void usage(void)
         "time: the player's clock at the start, seconds since 1970, local.\n"
         "commands on stdin:\n"
         "  run MS            let guest time pass; answers the time and the state\n"
-        "  key NAME down|up  up down left right select power volup voldown ...\n"
+        "  key NAME down|up  up down left right select power volup voldown ... usb\n"
         "  touch ID X Y down|up\n"
         "  fb FILE           the panel as a PPM; answers the backlight, 0-100\n"
-        "  peek ADDR LEN FILE   guest RAM\n"
+        "  peek ADDR LEN FILE   guest RAM; poke ADDR FILE\n"
         "  wav FILE | wav -  record the sound; stop\n"
         "  card FILE         the card's image as it is now\n"
         "  regs, stats, quit\n");
@@ -160,6 +160,18 @@ static const char *command(char *line)
             return p ? "can't write the file" : "not in RAM or flash";
         fwrite(p, 1, len, f);
         fclose(f);
+        puts("ok");
+    } else if (!strcmp(word[0], "poke") && n == 3) {
+        uint32_t at = strtoul(word[1], NULL, 0);
+        size_t len;
+        uint8_t *d = read_file(word[2], &len), *p = guest_ptr(s.m, at, len);
+        if (p) {
+            memcpy(p, d, len);
+            guest_wrote(s.m, at, len);
+        }
+        free(d);
+        if (!p)
+            return "not in RAM or flash";
         puts("ok");
     } else if (!strcmp(word[0], "wav") && n == 2) {
         wav_close();

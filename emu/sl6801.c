@@ -625,7 +625,7 @@ static void key(struct machine *m, const char *name, bool down)
     s->board->key(s, name, down);
 }
 
-void machine_reset(struct machine *m)
+static void reset(struct machine *m)
 {
     struct sl6801 *s = (struct sl6801 *)m;
     memset(m->ram, 0, m->ram_size);
@@ -666,6 +666,16 @@ void machine_reset(struct machine *m)
     memcpy(m->ram + 0x4c00, m->flash + 0xe430, 0x1000);
 }
 
+static void free_machine(struct machine *m)
+{
+    panel_free(m->panel);
+    sdcard_free(m->card);
+    free(m->ram);
+    free(m->flash);
+    free(((struct sl6801 *)m)->i2c);
+    free(m);
+}
+
 struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
                           uint32_t flash_size, struct sdcard *card)
 {
@@ -694,6 +704,8 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->io_read = io_read;
     m->io_write = io_write;
     m->run_events = run_events;
+    m->reset = reset;
+    m->free = free_machine;
     m->key = key;
     m->panel = panel_new(board->width, board->height, board->col_offset,
                          board->row_offset, board->normal_inverted);
@@ -704,15 +716,6 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     uint32_t entry[3] = { 0x4d524946u, 0xe000, board->stock_firm_len };
     if (!memcmp(flash + 0xd010, "\xff\xff\xff\xff", 4))
         memcpy(flash + 0xd010, entry, sizeof entry);
-    machine_reset(m);
+    reset(m);
     return s;
-}
-
-void machine_free(struct machine *m)
-{
-    panel_free(m->panel);
-    sdcard_free(m->card);
-    free(m->ram);
-    free(((struct sl6801 *)m)->i2c);
-    free(m);
 }

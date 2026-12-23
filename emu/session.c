@@ -6,12 +6,14 @@
 
 static const struct player {
     const char *name, *target;      /* here, and in a package's MANIFEST */
+    uint32_t flash_size;
     struct machine *(*create)(uint8_t *flash, uint32_t size, struct sdcard *card);
 } players[] = {
-    { "yp3", "yp3", yp3_new },
-    { "yp3-t28m", "yp3t28m", yp3t28m_new },
+    { "yp3", "yp3", 2u << 20, yp3_new },
+    { "yp3-t28m", "yp3t28m", 2u << 20, yp3t28m_new },
+    { "ts28", "ts28", 4u << 20, ts28_new },
 };
-const uint32_t session_flash_size = 2u << 20;
+const uint32_t session_flash_size = 4u << 20;
 
 const char *session_start(struct session *s, const char *player, struct package *p,
                           int64_t wall_epoch)
@@ -36,7 +38,7 @@ const char *session_start(struct session *s, const char *player, struct package 
         return error;
     }
     s->package = *p;
-    s->m = found->create(p->flash, p->flash_size, p->card);
+    s->m = found->create(p->flash, found->flash_size, p->card);
     s->m->wall_epoch = wall_epoch;
     s->cpu = cpu_new(s->m);
     return NULL;

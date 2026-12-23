@@ -17,6 +17,8 @@ enum stop_reason { RUNNING, STOP_POWER_OFF, STOP_DOWNLOAD_MODE, STOP_WATCHDOG,
 struct machine {
     /* memory the core runs from */
     uint8_t *ram;   uint32_t ram_base, ram_size;
+    uint32_t ram_alias;             /* another address of the same RAM, or 0 */
+    uint8_t *ram2;  uint32_t ram2_base, ram2_size;  /* a second one, or NULL */
     uint8_t *flash; uint32_t flash_base, flash_size;
     /* the state the core starts in */
     uint32_t entry, sp, lr, vtor, cpuid;
@@ -42,6 +44,8 @@ struct machine {
     uint32_t (*io_read)(struct machine *, uint32_t addr, unsigned size);
     void (*io_write)(struct machine *, uint32_t addr, uint32_t v, unsigned size);
     void (*run_events)(struct machine *);
+    void (*reset)(struct machine *);
+    void (*free)(struct machine *);
     void (*key)(struct machine *, const char *name, bool down);
     void (*touch)(struct machine *, int id, int x, int y, bool down);
 
@@ -68,11 +72,22 @@ static inline void irq_line(struct machine *m, unsigned n, bool level)
         m->irq_changed = true;
 }
 
+/* An address in ram_alias's view as the one in ram's. */
+static inline uint32_t unalias(const struct machine *m, uint32_t addr)
+{
+    return m->ram_alias && addr - m->ram_alias < m->ram_size
+           ? addr - m->ram_alias + m->ram_base : addr;
+}
+
 /* Guest memory for DMA: a pointer to n bytes at addr, or NULL. */
 static inline uint8_t *guest_ptr(struct machine *m, uint32_t addr, uint32_t n)
 {
+    addr = unalias(m, addr);
     if (addr - m->ram_base < m->ram_size && n <= m->ram_size - (addr - m->ram_base))
         return m->ram + (addr - m->ram_base);
+    if (addr - m->ram2_base < m->ram2_size &&
+        n <= m->ram2_size - (addr - m->ram2_base))
+        return m->ram2 + (addr - m->ram2_base);
     if (addr - m->flash_base < m->flash_size &&
         n <= m->flash_size - (addr - m->flash_base))
         return m->flash + (addr - m->flash_base);
@@ -92,7 +107,9 @@ void machine_log(struct machine *m, const char *fmt, ...)
  * keeps both. */
 struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *yp3t28m_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
-void machine_free(struct machine *m);
-/* As after a reset: RAM and registers. */
-void machine_reset(struct machine *m);
+struct machine *ts28_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
+
+/* The SoC's: frees the machine; and as after a reset, RAM and registers. */
+static inline void machine_free(struct machine *m) { m->free(m); }
+static inline void machine_reset(struct machine *m) { m->reset(m); }
 #endif
