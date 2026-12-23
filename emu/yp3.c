@@ -38,6 +38,8 @@ static void key(struct sl6801 *s, const char *name, bool down)
 static const struct sl6801_board yp3 = {
     .width = 128, .height = 160, .col_offset = 2, .row_offset = 1,
     .normal_inverted = true,
+    .lcd_byte_ns = 127, .lcd_div = 6,   /* measured: a 128x160 frame in 5.2 ms */
+    .firm = 0xe000,
     .stock_firm_len = 0x192b18,
     .adc = adc, .pad = pad, .key = key,
 };

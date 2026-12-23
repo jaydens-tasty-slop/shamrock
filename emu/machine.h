@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #define NEVER UINT64_MAX
+#define ROM_UNKNOWN UINT32_MAX
 
 enum stop_reason { RUNNING, STOP_POWER_OFF, STOP_DOWNLOAD_MODE, STOP_WATCHDOG,
                    STOP_REBOOT, STOP_FAULT };
@@ -28,6 +29,9 @@ struct machine {
     /* The boot ROM at address 0, which Shamrock doesn't have: it reads as 0.
      * On the player a read through NULL lands there and doesn't fault. */
     uint32_t rom_size;
+    /* A call into it: does what the routine does, given r0 to r3, and answers
+     * the time it takes (ns) or ROM_UNKNOWN. NULL: the call faults. */
+    uint32_t (*rom_call)(struct machine *, uint32_t addr, const uint32_t *r);
 
     /* set by the core: guest time now (ns), and an interrupt line's level */
     uint64_t now;
@@ -108,6 +112,8 @@ void machine_log(struct machine *m, const char *fmt, ...)
  * keeps both. */
 struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *yp3t28m_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
+struct machine *yp4_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
+struct machine *m7_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *ts17_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *ts28_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 

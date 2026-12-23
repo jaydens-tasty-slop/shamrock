@@ -840,6 +840,22 @@ static void decode(struct region *g, uint32_t off)
 /* ---- running ---- */
 #define RAM_FAST(a, n) ((a) - ram_base <= ram_size - (n))
 
+/* A call into the boot ROM: done at once, back at the caller's. */
+static bool rom_routine(struct cpu *c, uint32_t addr)
+{
+    struct machine *m = c->m;
+    uint32_t ns;
+    if (addr >= m->rom_size || !m->rom_call)
+        return false;
+    m->now = now(c) >> NS_SHIFT;
+    ns = m->rom_call(m, addr, c->r);
+    if (ns == ROM_UNKNOWN)
+        return false;
+    c->left -= (int64_t)(((uint64_t)ns << NS_SHIFT) / c->per_cycle);
+    c->pc = c->r[14] & ~1u;
+    return true;
+}
+
 static void run_slice(struct cpu *c)
 {
     uint32_t *const r = c->r;
@@ -1373,8 +1389,9 @@ static void run_slice(struct cpu *c)
             busy = ~0u;
         } else {
             c->pc = target;
-            raise_fault(c, BUSFAULT, CFSR_IBUS);
             SAVE();
+            if (!rom_routine(c, target))
+                raise_fault(c, BUSFAULT, CFSR_IBUS);
             c->instructions += count;
             return;
         }

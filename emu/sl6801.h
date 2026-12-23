@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The SL6801 SoC, as far as Rockbox's own drivers use it. */
+/* The SL6801 SoC and its sibling, the SL6806, as far as Rockbox's own
+ * drivers use them. */
 #ifndef SHAMROCK_SL6801_H
 #define SHAMROCK_SL6801_H
 #include "i2c.h"
@@ -10,8 +11,13 @@ struct sl6801;
 struct sl6801_board {
     unsigned width, height, col_offset, row_offset;
     bool normal_inverted;
+    unsigned lcd_byte_ns, lcd_div;  /* a byte of a frame's time at that divider */
+    bool sl6806;                    /* the chip */
+    uint32_t firm;                  /* where the firmware is in the flash */
     uint32_t stock_firm_len;        /* what the partition table says; it names
-                                       the board to Rockbox */
+                                       the board to Rockbox (the SL6801's) */
+    uint32_t sp;                    /* the boot loader's stack (0: the chip's usual) */
+    unsigned card_supply;           /* an output pin the SD card needs high, or 0 */
     /* ADC channel n, 12 bits */
     unsigned (*adc)(struct sl6801 *s, unsigned channel);
     /* A plain input pad nothing here drives: its level, given the pull

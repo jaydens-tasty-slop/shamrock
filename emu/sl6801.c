@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Registers not handled below hold what was written to them, which is all
  * the drivers ask of most. Addresses and meanings: Rockbox's sl6801.h and
- * the drivers beside it. */
+ * the drivers beside it. The SL6806 is the same chip with more RAM, a few
+ * blocks elsewhere (struct chip), its own way to the DAC, and drivers that
+ * call the boot ROM. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -10,10 +13,9 @@
 #include "sl6801.h"
 
 #define RAM_BASE    0x00800000u
-#define RAM_SIZE    0x00080000u
 #define FLASH_BASE  0x00c00000u
 #define IO_BASE     0x40000000u
-#define IO_SIZE     0x000e0000u
+#define IO_SIZE     0x00100000u
 #define NOR_BASE    0x30000000u
 #define NOR_SIZE    0x800u
 
@@ -21,15 +23,40 @@
 #define MS 1000000ull
 
 enum { EV_LCD, EV_DAC, EV_ADC, EV_PMU, EV_SLOW_CLOCK, EV_WATCHDOG, EV_SD,
-       EV_I2C,       EV_KEY_LONG, EVENTS };
+       EV_I2C, EV_KEY_LONG, EV_XFER, EVENTS };
+
+struct chip {
+    uint32_t ram_size, rom_size;
+    uint32_t sd, pmu, lcd;          /* register blocks */
+    uint32_t backlight;             /* its PWM channel's period and duty */
+    unsigned panel_reset;           /* pin: bank * 32 + bit */
+    uint32_t nor_source_hz;         /* the NOR clock's, unless the PLL */
+    uint32_t nor_clock;             /* as the boot loader leaves it */
+    uint32_t sp, lr;                /* and as it calls the firmware */
+};
+static const struct chip sl6801 = {
+    .ram_size = 0x80000, .rom_size = 0x5c000,
+    .sd = 0x40003000u, .pmu = 0x40085000u, .lcd = 0x40095000u,
+    .backlight = 0x40084084u, .panel_reset = 42,
+    .nor_source_hz = 288000000u, .nor_clock = 0x801,
+    .sp = 0x0083be58u, .lr = 0x008204d3u,
+}, sl6806 = {
+    .ram_size = 0x100000, .rom_size = 0x7d000,
+    .sd = 0x40004000u, .pmu = 0x400f7000u, .lcd = 0x400d9000u,
+    .backlight = 0x40084024u, .panel_reset = 143,
+    .nor_source_hz = 24000000u, .nor_clock = 0x301,
+    .sp = 0x0083e870u, .lr = 0x0082045du,
+};
 
 struct sl6801 {
     struct machine m;               /* first: the core's view */
     const struct sl6801_board *board;
+    const struct chip *chip;
     uint32_t io[IO_SIZE / 4], nor[NOR_SIZE / 4];
     uint64_t at[EVENTS];
     uint8_t pmu[256];
     uint32_t keys;
+    uint32_t high[6];               /* output pins by bank */
     struct i2c_device *i2c, *talking;   /* on the bus; answered the START */
     uint32_t sd_lba, sd_flags;      /* the data command under way */
     bool pmu_key_down;
@@ -66,7 +93,7 @@ static void clocks(struct sl6801 *s)
     uint32_t div = pll & 0xf ? pll & 0xf : 1;
     uint32_t pll_hz = 48000000u * ((pll >> 8) & 0xff) / div;
     s->m.cpu_hz = (cpu & 3) == 1 ? pll_hz / (((cpu >> 2) & 0xf) + 1) : 24000000u;
-    uint32_t nor_hz = ((nor >> 4) & 3) == 3 ? pll_hz : 288000000u;
+    uint32_t nor_hz = ((nor >> 4) & 3) == 3 ? pll_hz : s->chip->nor_source_hz;
     nor_hz /= ((nor >> 8) & 0xf) + 1;
     /* clocks per 32-bit fetch: 35 with quad reads, measured on a player
      * (test/flashtime.c), and 74 with single ones (a CRC over flash timed both
@@ -84,7 +111,8 @@ static void clocks(struct sl6801 *s)
 #define DMA_SRC_MEM (1u << 5)
 #define DMA_DST_MEM (1u << 17)
 #define DMA_CHANNELS 8u
-#define LCD_FIFO    0x40095030u
+#define LCD(r)      (s->chip->lcd + (r))
+#define LCD_FIFO    LCD(0x30)
 #define DAC_FIFO    0x4000910cu
 
 static void dma_line(struct sl6801 *s, unsigned ch)
@@ -169,21 +197,97 @@ static bool dma_write(struct sl6801 *s, uint32_t a, uint32_t v)
     return false;
 }
 
-/* ---- LCD controller (0x40095000) ---- */
+/* ---- the SL6806's sound: a transfer engine of its own, and its volume ---- */
+#define XFER_START  0x40009104u
+#define XFER_CTRL   0x40009108u         /* bits 31:16: bytes */
+#define XFER_ADDR   0x4000910cu
+#define XFER_DONE   (1u << 8)
+#define XFER_IRQ_ON (1u << 4)
+#define LEVEL_LEFT  0x40009138u
+#define LEVEL_RIGHT 0x40009158u
+
+static void xfer_line(struct sl6801 *s)
+{
+    uint32_t c = R(s, XFER_CTRL);
+    irq_line(&s->m, 30, c & XFER_DONE && c & XFER_IRQ_ON);
+}
+
+/* .75 dB a step (measured). 0x1fe is Rockbox's 0 dB: unity here. */
+static float level_gain(uint32_t level)
+{
+    return powf(10, ((float)(level & 0x1ff) - 0x1fe) * .75f / 20);
+}
+
+static void xfer_start(struct sl6801 *s)
+{
+    struct machine *m = &s->m;
+    uint32_t n = R(s, XFER_CTRL) >> 16 & ~3u;
+    const uint8_t *p = guest_ptr(m, R(s, XFER_ADDR), n);
+    unsigned rate = sample_rate(s);
+    float gain[2] = { level_gain(R(s, LEVEL_LEFT)), level_gain(R(s, LEVEL_RIGHT)) };
+    /* a guess: a FIFO as the SL6801's */
+    uint64_t from = m->now - s->dac_end < 145 * US ? s->dac_end : m->now;
+
+    s->dac_end = from + n / 4 * 1000000000ull / rate;
+    schedule(s, EV_XFER, s->dac_end);
+    for (uint32_t frames = n / 4; p && m->audio && frames; ) {
+        int16_t out[512];
+        unsigned some = frames < 256 ? frames : 256;
+        memcpy(out, p, some * 4);
+        for (unsigned i = 0; i < some * 2; i++) {
+            float v = (float)out[i] * gain[i & 1];
+            out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)lrintf(v);
+        }
+        m->audio(m->ctx, out, some, rate);
+        p += some * 4;
+        frames -= some;
+    }
+}
+
+static bool xfer_write(struct sl6801 *s, uint32_t a, uint32_t v)
+{
+    switch (a) {
+    case XFER_START:
+        R(s, a) = v & ~5u;
+        if (v & 4)
+            schedule(s, EV_XFER, NEVER);
+        else if (v & 1)
+            xfer_start(s);
+        return true;
+    case XFER_CTRL:
+        R(s, a) = (v & ~XFER_DONE) | (R(s, a) & ~v & XFER_DONE);
+        xfer_line(s);
+        return true;
+    }
+    return false;
+}
+
+/* ---- LCD controller ---- */
 #define CLK_LCD     0x4008010cu
-#define LCD_STATUS  0x40095014u
+#define LCD_STATUS  LCD(0x14)
 #define LCD_DONE    0x80000000u
 #define LCD_BUSY    0x60000000u
-#define LCD_CONTROL 0x40095020u
+#define LCD_CONTROL LCD(0x20)
+
+/* The SL6806 sends each halfword's high byte first. */
+static void lcd_swapped(struct panel *p, const uint8_t *from, uint32_t n)
+{
+    uint8_t b[512];
+    for (uint32_t i = 0; i < n; i++) {
+        b[i % sizeof b] = from[i ^ 1];
+        if (i % sizeof b == sizeof b - 1 || i == n - 1)
+            panel_data(p, b, i % sizeof b + 1);
+    }
+}
 
 static void lcd_start(struct sl6801 *s, uint32_t control)
 {
     struct panel *p = s->m.panel;
-    uint32_t n = R(s, 0x40095028u) + 1;
+    uint32_t n = R(s, LCD(0x28)) + 1;
     int ch;
 
     if (!(control & 8))
-        panel_command(p, R(s, 0x40095024u));
+        panel_command(p, R(s, LCD(0x24)));
     if (control & 4 || !(control & 2)) {
         R(s, LCD_STATUS) |= LCD_DONE;
         return;
@@ -196,12 +300,16 @@ static void lcd_start(struct sl6801 *s, uint32_t control)
         R(s, LCD_STATUS) |= LCD_DONE;
         return;
     }
+    if (s->board->sl6806)               /* its count is in pixels */
+        n = R(s, DMA(ch, 0xc)) & 0x3ffffu;
     const uint8_t *from = guest_ptr(&s->m, R(s, DMA(ch, 4)), n);
-    if (from)
+    if (from && s->board->sl6806)
+        lcd_swapped(p, from, n);
+    else if (from)
         panel_data(p, from, n);
     R(s, LCD_STATUS) |= LCD_BUSY;
-    /* measured: the YP3's frame in 5.2 ms with the 96 MHz divided by 6 */
-    schedule(s, EV_LCD, s->m.now + n * 127ull * (((R(s, CLK_LCD) >> 8) & 0xf) + 1) / 6);
+    schedule(s, EV_LCD, s->m.now + (uint64_t)n * s->board->lcd_byte_ns *
+             (((R(s, CLK_LCD) >> 8) & 0xf) + 1) / s->board->lcd_div);
 }
 
 static void lcd_done(struct sl6801 *s)
@@ -212,14 +320,32 @@ static void lcd_done(struct sl6801 *s)
         dma_done(s, ch);
 }
 
-/* ---- SD controller (0x40003000) ---- */
-#define SD(r)       (0x40003000u + (r))
+static bool lcd_write(struct sl6801 *s, uint32_t a, uint32_t v)
+{
+    if (a == LCD_STATUS) {
+        R(s, a) &= ~(v & LCD_DONE);
+        return true;
+    }
+    if (a == LCD_CONTROL) {
+        R(s, a) = v & ~1u;
+        if (v & 1)
+            lcd_start(s, v);
+        return true;
+    }
+    return false;
+}
+
+/* ---- SD controller ---- */
+#define SD(r)       (s->chip->sd + (r))
 #define SD_CMD_DONE (1u << 2)
 #define SD_DATA_DONE (1u << 3)
 #define SD_TIMEOUT  (1u << 8)
 #define SD_AUTOSTOP (1u << 14)
 
-
+static bool pin_high(struct sl6801 *s, unsigned pin)
+{
+    return s->high[pin / 32] >> pin % 32 & 1;
+}
 
 static void sd_command(struct sl6801 *s, uint32_t v)
 {
@@ -230,7 +356,8 @@ static void sd_command(struct sl6801 *s, uint32_t v)
     R(s, SD(4)) = v & ~0x80000000u;
     if (v & (1u << 21))                 /* the controller's own clock only */
         return;
-    kind = s->m.card ? sdcard_command(s->m.card, index, R(s, SD(8)), r)
+    kind = s->m.card && (!s->board->card_supply || pin_high(s, s->board->card_supply))
+                     ? sdcard_command(s->m.card, index, R(s, SD(8)), r)
                      : index ? SD_NO_REPLY : SD_NONE;
     if (kind == SD_NO_REPLY) {
         R(s, SD(0x34)) |= SD_TIMEOUT | SD_CMD_DONE;
@@ -294,30 +421,30 @@ static void sd_done(struct sl6801 *s)
 
 static bool sd_write(struct sl6801 *s, uint32_t a, uint32_t v)
 {
-    switch (a) {
-    case SD(0x00):
+    switch (a - SD(0)) {
+    case 0x00:
         R(s, a) = v & ~7u;              /* the reset bits clear themselves */
         if (v & 7) {
             R(s, SD(0x34)) = 0;
             schedule(s, EV_SD, NEVER);
         }
         return true;
-    case SD(0x04):
+    case 0x04:
         if (v >> 31)
             sd_command(s, v);
         return true;
-    case SD(0x34): case SD(0x8c):
+    case 0x34: case 0x8c:
         R(s, a) &= ~v;
         return true;
-    case SD(0x84):
+    case 0x84:
         sd_dma(s);
         return true;
     }
     return false;
 }
 
-/* ---- PMU: an 8-bit register file behind a bridge (0x40085100) ---- */
-#define P(r)        (0x40085000u + (r))
+/* ---- PMU: an 8-bit register file behind a bridge ---- */
+#define P(r)        (s->chip->pmu + (r))
 #define PMU_START   0x80000000u
 
 static void pmu_event(struct sl6801 *s, uint8_t reg, uint8_t bits)
@@ -354,9 +481,14 @@ static void pmu_write(struct sl6801 *s, uint8_t reg, uint8_t v)
         return;
     }
     s->pmu[reg] = v;
-    if (reg == 0x20 && v & 0x80)
-        s->m.stop = s->pmu[0x00] & 1 && s->pmu[0x23] >> 6 == 3
-                    ? STOP_DOWNLOAD_MODE : STOP_REBOOT;
+    if (s->board->sl6806 && reg == 0x47 && v & 1)
+        s->pmu[0x30] |= 1;              /* the battery's voltage is in 0x2e */
+    if (reg == 0x20 && v & 0x80) {
+        bool download = s->board->sl6806
+                        ? (s->pmu[0x13] & 3) == 3 && s->pmu[0x14] & 1
+                        : s->pmu[0x00] & 1 && s->pmu[0x23] >> 6 == 3;
+        s->m.stop = download ? STOP_DOWNLOAD_MODE : STOP_REBOOT;
+    }
 }
 
 static void pmu_done(struct sl6801 *s)
@@ -375,6 +507,8 @@ static uint32_t rtc_read(struct sl6801 *s, bool date)
     time_t t = s->m.wall_epoch + s->rtc_offset + (int64_t)(s->m.now / 1000000000u);
     struct tm tm;
     gmtime_r(&t, &tm);
+    if (s->board->sl6806)               /* its weeks start on Monday */
+        tm.tm_wday = (tm.tm_wday + 6) % 7;
     if (!date)
         return (uint32_t)tm.tm_wday << 24 | tm.tm_hour << 16 | tm.tm_min << 8 |
                tm.tm_sec;
@@ -399,28 +533,33 @@ static void rtc_write(struct sl6801 *s, uint32_t date)
 
 static bool pmu_block_write(struct sl6801 *s, uint32_t a, uint32_t v)
 {
-    switch (a) {
-    case P(0x04): rtc_write(s, v); return true;
-    case P(0x08): s->rtc_time = v; return true;
-    case P(0x104):
+    switch (a - P(0)) {
+    case 0x04: rtc_write(s, v); return true;
+    case 0x08: s->rtc_time = v; return true;
+    case 0x100:                         /* the SL6806's bridge: its reset */
+        R(s, a) = s->board->sl6806 ? v & ~0x80000000u : v;
+        return true;
+    case 0x104:
         R(s, a) = v;
         if (v & PMU_START)
             schedule(s, EV_PMU, s->m.now + 400 * US);
         return true;
-    case P(0x80):                       /* count the slow oscillator */
+    case 0x80:                          /* count the slow oscillator */
         R(s, a) = v;
         if (v >> 31)
             schedule(s, EV_SLOW_CLOCK, s->m.now + 19 * MS);
         return true;
-    case P(0x98):                       /* core LDO: ready when on */
+    case 0x98:                          /* core LDO: ready when on */
         v &= ~0x82000000u;
         if (v & 0x10000)
             v |= 0x02000000u;
         if (!(v & 0x80000))
             v &= ~0x20000000u;
+        else if (s->board->sl6806)
+            v |= 0x20000000u;
         R(s, a) = v;
         return true;
-    case P(0xd0):
+    case 0xd0:
         R(s, a) = v;
         if ((v & 9) == 9)
             s->m.stop = STOP_POWER_OFF;
@@ -442,6 +581,16 @@ static uint32_t gpio_input(struct sl6801 *s, unsigned bank)
             v |= 1u << pin;
     }
     return v;
+}
+
+static void pins_set(struct sl6801 *s, unsigned bank, uint32_t pins, bool high)
+{
+    s->high[bank] = high ? s->high[bank] | pins : s->high[bank] & ~pins;
+    if (s->chip->panel_reset / 32 == bank && !high &&
+        pins >> s->chip->panel_reset % 32 & 1)
+        panel_reset(s->m.panel);
+    if (s->board->out)
+        s->board->out(s, bank, pins, high);
 }
 
 static bool gpio_write(struct sl6801 *s, uint32_t a, uint32_t v)
@@ -482,6 +631,38 @@ static void i2c_command(struct sl6801 *s, uint32_t v)
              bits * 1000000000ull / (24000000u >> ((R(s, I2C(0)) & 0xf) + 1)));
 }
 
+/* ---- the watchdog ---- */
+static void watchdog(struct sl6801 *s)
+{
+    /* the firmware's setting on both chips: 16 s */
+    schedule(s, EV_WATCHDOG, R(s, 0x40083018u) & 1 ? s->m.now + 16000 * MS : NEVER);
+}
+
+/* ---- the SL6806's boot ROM ---- */
+static uint32_t rom_call(struct machine *m, uint32_t addr, const uint32_t *r)
+{
+    struct sl6801 *s = (struct sl6801 *)m;
+    switch (addr) {
+    case 0x93c: {                       /* pin set-up: pin << 11 | its setting */
+        unsigned pin = r[0] >> 11;
+        if (pin < 6 * 32 && (r[0] >> 7 & 0xf) == 1)     /* an output */
+            pins_set(s, pin / 32, 1u << pin % 32, r[0] >> 6 & 1);
+        return 0;
+    }
+    case 0xbc90: case 0xbcc4:           /* watchdog start, stop */
+        R(s, 0x40083018u) = addr == 0xbc90 ? r[2] | 1 : 0;
+        watchdog(s);
+        return 0;
+    case 0xbc1e:                        /* a delay in us */
+        return r[0] * US;
+    case 0x20ec: case 0x24c4:           /* a clock on, off, its source, */
+    case 0x2e5c: case 0x289c:           /* divider: nothing here needs them */
+    case 0xbc10:                        /* a few loops */
+        return 0;
+    }
+    return ROM_UNKNOWN;
+}
+
 /* ---- the bus ---- */
 static uint32_t read_word(struct sl6801 *s, uint32_t a)
 {
@@ -493,13 +674,13 @@ static uint32_t read_word(struct sl6801 *s, uint32_t a)
     case 0x4000000cu: return 0;                             /* CPU0 */
     case 0x40082104u: return (uint32_t)(s->m.now / US);     /* 1 MHz */
     case 0x40082108u: return (uint32_t)((s->m.now / US) >> 32);
-    case P(0x04): return rtc_read(s, true);
-    case P(0x08): return rtc_read(s, false);
     case 0x40081010u: case 0x40081050u: case 0x40081090u: case 0x400810d0u:
         return gpio_input(s, (a - 0x40081000u) / 0x40);
-    case 0x40096024u: case 0x40096034u:
-        return s->board->adc(s, (a - 0x40096024u) / 0x10);
     }
+    if (a == P(0x04) || a == P(0x08))
+        return rtc_read(s, a == P(0x04));
+    if (a - 0x40096024u < 0xa0 && (a & 0xf) == 4)
+        return s->board->adc(s, (a - 0x40096024u) / 0x10);
     return R(s, a);
 }
 
@@ -518,11 +699,19 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
     }
     if (a - IO_BASE >= IO_SIZE)
         return;
-    switch (a >> 12) {
-    case 0x40001: if (dma_write(s, a, v)) return; break;
-    case 0x40003: if (sd_write(s, a, v)) return; break;
-    case 0x40081: if (gpio_write(s, a, v)) return; break;
-    case 0x40085: if (pmu_block_write(s, a, v)) return; break;
+    uint32_t block = a & ~0xfffu;
+    if ((block == 0x40001000u && dma_write(s, a, v)) ||
+        (block == s->chip->sd && sd_write(s, a, v)) ||
+        (block == 0x40081000u && gpio_write(s, a, v)) ||
+        (block == s->chip->pmu && pmu_block_write(s, a, v)) ||
+        (block == s->chip->lcd && lcd_write(s, a, v)) ||
+        (block == 0x40009000u && s->board->sl6806 && xfer_write(s, a, v)))
+        return;
+    if (a == s->chip->backlight) {
+        uint32_t period = v >> 16;
+        R(s, a) = v;
+        s->m.brightness = period ? (v & 0xffff) * 100 / period : 0;
+        return;
     }
     switch (a) {
     case PLL2: case CLK_CPU: case CLK_NOR:
@@ -535,35 +724,14 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
     case 0x40009114u:                   /* the DAC's handshake */
         R(s, a) = v & ~2u;
         return;
-    case LCD_STATUS:
-        R(s, a) &= ~(v & LCD_DONE);
-        return;
-    case LCD_CONTROL:
-        R(s, a) = v & ~1u;
-        if (v & 1)
-            lcd_start(s, v);
-        return;
     case 0x40081034u: case 0x40081038u: case 0x40081074u: case 0x40081078u:
-    case 0x400810b4u: case 0x400810b8u: case 0x400810f4u: case 0x400810f8u: {
-        unsigned bank = (a - 0x40081000u) / 0x40;       /* output latches */
-        bool high = (a & 0x3f) == 0x34;
-        if (bank == 1 && !high && v & (1u << 10))
-            panel_reset(s->m.panel);
-        if (s->board->out)
-            s->board->out(s, bank, v, high);
+    case 0x400810b4u: case 0x400810b8u: case 0x400810f4u: case 0x400810f8u:
+        pins_set(s, (a - 0x40081000u) / 0x40, v, (a & 0x3f) == 0x34);
         return;
-    }
     case 0x40083010u: case 0x40083018u: /* watchdog feed and enable */
         R(s, a) = v;
-        schedule(s, EV_WATCHDOG, R(s, 0x40083018u) & 1 ? s->m.now + 16000 * MS
-                                                       : NEVER);
+        watchdog(s);
         return;
-    case 0x40084084u: {                 /* the backlight's PWM */
-        uint32_t period = v >> 16;
-        R(s, a) = v;
-        s->m.brightness = period ? (v & 0xffff) * 100 / period : 0;
-        return;
-    }
     case I2C(0):
         R(s, a) = v & ~I2C_GO;          /* its reset is over at once */
         return;
@@ -614,6 +782,10 @@ static void run_events(struct machine *m)
         case EV_WATCHDOG: m->stop = STOP_WATCHDOG; break;
         case EV_SD: sd_done(s); break;
         case EV_I2C: R(s, I2C(4)) &= ~(I2C_GO | I2C_START | I2C_STOP); break;
+        case EV_XFER:
+            R(s, XFER_CTRL) |= XFER_DONE;
+            xfer_line(s);
+            break;
         case EV_KEY_LONG: pmu_event(s, 0x31, 0x20); break;
         }
     }
@@ -631,6 +803,7 @@ static void reset(struct machine *m)
     memset(m->ram, 0, m->ram_size);
     memset(s->io, 0, sizeof s->io);
     memset(s->nor, 0, sizeof s->nor);
+    memset(s->high, 0, sizeof s->high);
     for (int i = 0; i < EVENTS; i++)
         s->at[i] = NEVER;
     m->next_event = NEVER;
@@ -644,7 +817,7 @@ static void reset(struct machine *m)
     R(s, 0x40080030u) = 0x51;
     R(s, CLK_CPU) = 5;
     R(s, 0x40080048u) = 0xb1;
-    R(s, CLK_NOR) = 0x801;
+    R(s, CLK_NOR) = s->chip->nor_clock;
     R(s, 0x40080100u) = 0x1701;
     s->nor[0] = 1;
     s->nor[0x20 / 4] = 0x02a09503u;
@@ -660,10 +833,15 @@ static void reset(struct machine *m)
     s->pmu[0x2a] = 0x48;                /* on battery */
     s->pmu[0x2e] = 0x54;                /* 3.99 V */
     s->pmu[0x47] = 1;
+    if (s->board->sl6806) {
+        s->nor[0x24 / 4] = 0x30;
+        s->pmu[0x13] = 0x28;            /* and no boot reason */
+        s->pmu[0x14] = 0x34;
+    }
     clocks(s);
 
     /* and it copies the image's first 4 KiB to RAM and calls it */
-    memcpy(m->ram + 0x4c00, m->flash + 0xe430, 0x1000);
+    memcpy(m->ram + 0x4c00, m->flash + s->board->firm + 0x430, 0x1000);
 }
 
 static void free_machine(struct machine *m)
@@ -682,21 +860,23 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     struct sl6801 *s = calloc(1, sizeof *s);
     struct machine *m = &s->m;
     s->board = board;
-    m->ram = calloc(1, RAM_SIZE);
+    s->chip = board->sl6806 ? &sl6806 : &sl6801;
+    m->ram = calloc(1, s->chip->ram_size);
     m->ram_base = RAM_BASE;
-    m->ram_size = RAM_SIZE;
+    m->ram_size = s->chip->ram_size;
     m->flash = flash;
     m->flash_base = FLASH_BASE;
     m->flash_size = flash_size;
     /* Rockbox checks it was called as the boot loader calls it. */
     m->entry = 0x00804c00u;
-    m->sp = 0x0083be58u;
-    m->lr = 0x008204d3u;
+    m->sp = board->sp ? board->sp : s->chip->sp;
+    m->lr = s->chip->lr;
     m->vtor = RAM_BASE;
     m->cpuid = 0x410fc241u;
     m->irqs = 128;
     m->systick_ref_hz = 1000000;
-    m->rom_size = 0x5c000;
+    m->rom_size = s->chip->rom_size;
+    m->rom_call = board->sl6806 ? rom_call : NULL;
     m->io_base = IO_BASE;
     m->io_size = IO_SIZE;
     m->io2_base = NOR_BASE;
@@ -713,8 +893,8 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
 
     /* The partition table's firmware entry names the board; an image of
      * our own flash range has none. */
-    uint32_t entry[3] = { 0x4d524946u, 0xe000, board->stock_firm_len };
-    if (!memcmp(flash + 0xd010, "\xff\xff\xff\xff", 4))
+    uint32_t entry[3] = { 0x4d524946u, board->firm, board->stock_firm_len };
+    if (!board->sl6806 && !memcmp(flash + 0xd010, "\xff\xff\xff\xff", 4))
         memcpy(flash + 0xd010, entry, sizeof entry);
     reset(m);
     return s;

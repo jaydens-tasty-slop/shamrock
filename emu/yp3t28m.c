@@ -52,6 +52,8 @@ static void touch(struct machine *m, int id, int x, int y, bool down)
 
 static const struct sl6801_board yp3t28m = {
     .width = 240, .height = 320,
+    .lcd_byte_ns = 127, .lcd_div = 6,   /* measured: a 128x160 frame in 5.2 ms */
+    .firm = 0xe000,
     .adc = adc, .pad = pad, .out = out, .key = key,
 };
 
