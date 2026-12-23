@@ -6,7 +6,8 @@ its USB driver would call.
 
     test/shell.py PLAYER ELF PACKAGE.tar.xz [LINE...]
 
-ELF is the one PACKAGE was made from, with a run config that has usb=1. Needs
+ELF is the one PACKAGE was made from, with a run config that has usb=1 (not the
+Lark players: theirs is put in RAM). Needs
 build/shamrock and arm-none-eabi-nm (PREFIX: another one's)."""
 
 import os
