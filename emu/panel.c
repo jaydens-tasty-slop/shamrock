@@ -28,6 +28,8 @@ void panel_reset(struct panel *p)
     p->on = false;
     p->asleep = true;
     p->inverted = false;
+    p->tearing_out = false;
+    p->scroll_rows = 0;
     p->changed = true;
     p->command = 0;
     p->nargs = 0;
@@ -50,6 +52,8 @@ void panel_command(struct panel *p, uint8_t command)
     case 0x21: p->inverted = true; p->changed = true; break;
     case 0x28: p->on = false; p->changed = true; break;
     case 0x29: p->on = true; p->changed = true; break;
+    case 0x34: p->tearing_out = false; break;
+    case 0x35: p->tearing_out = true; break;
     case 0x2c: p->x = p->x0; p->y = p->y0; break;
     }
 }
@@ -92,17 +96,43 @@ void panel_data(struct panel *p, const uint8_t *b, unsigned n)
             p->y0 = p->y = a;
             p->y1 = z;
         }
+    } else if (p->nargs == 6 && p->command == 0x33) {
+        p->scroll_top = p->args[0] << 8 | p->args[1];
+        p->scroll_rows = p->args[2] << 8 | p->args[3];
+        p->scroll_start = p->scroll_top;
+        p->changed = true;
+    } else if (p->nargs == 2 && p->command == 0x37) {
+        p->scroll_start = p->args[0] << 8 | p->args[1];
+        p->changed = true;
     }
+}
+
+bool panel_in_blank(const struct panel *p, uint64_t now_ns)
+{
+    return p->tearing_out && now_ns % 17000000 < 1000000;   /* measured, about */
+}
+
+/* The visible row whose pixels row y shows. */
+static unsigned shown_row(const struct panel *p, unsigned y)
+{
+    unsigned row = y + p->row_offset - p->scroll_top;
+    if (row >= p->scroll_rows || p->scroll_start < p->scroll_top)
+        return y;
+    row = (row + p->scroll_start - p->scroll_top) % p->scroll_rows;
+    row += p->scroll_top - p->row_offset;
+    return row < p->height ? row : y;
 }
 
 void panel_view(const struct panel *p, uint16_t *out)
 {
-    unsigned n = p->width * p->height;
     if (!p->on || p->asleep) {
-        memset(out, 0, n * 2);
+        memset(out, 0, p->width * p->height * 2);
         return;
     }
     uint16_t flip = p->inverted == p->normal_inverted ? 0 : 0xffff;
-    for (unsigned i = 0; i < n; i++)
-        out[i] = p->pixels[i] ^ flip;
+    for (unsigned y = 0; y < p->height; y++) {
+        const uint16_t *from = p->pixels + shown_row(p, y) * p->width;
+        for (unsigned x = 0; x < p->width; x++)
+            *out++ = from[x] ^ flip;
+    }
 }

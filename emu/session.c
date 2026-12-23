@@ -5,10 +5,11 @@
 #include "session.h"
 
 static const struct player {
-    const char *name;
+    const char *name, *target;      /* here, and in a package's MANIFEST */
     struct machine *(*create)(uint8_t *flash, uint32_t size, struct sdcard *card);
 } players[] = {
-    { "yp3", yp3_new },
+    { "yp3", "yp3", yp3_new },
+    { "yp3-t28m", "yp3t28m", yp3t28m_new },
 };
 const uint32_t session_flash_size = 2u << 20;
 
@@ -24,7 +25,7 @@ const char *session_start(struct session *s, const char *player, struct package 
             found = &players[i];
     if (!found)
         snprintf(error, sizeof error, "Shamrock can't run this player yet.");
-    else if (p->target[0] && strcmp(p->target, player))
+    else if (p->target[0] && strcmp(p->target, found->target))
         snprintf(error, sizeof error, "This package is for another player (%s).",
                  p->target);
     else

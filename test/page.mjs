@@ -43,8 +43,9 @@ try {
   await touch('touchStart', await at('.pad', .5, .1)); await touch('touchMove', await at('.pad', .1, .5)); await touch('touchEnd');
   let l = await log(); check('sliding on the pad moves from Up to Left', l === '+up -up +left -left' || l === '+up +left -up -left', l);
   await touch('touchStart', await at('.pad', .18, .18)); await touch('touchEnd');
-  l = await log(); check('the corner presses Up and Left', l === '+up +left -up -left', l);
-  await tap('.combos .key'); l = await log(); check('Home presses Up and Left', l === '+up +left -up -left', l);
+  const upLeft = /^\+up \+left (-up -left|-left -up)$/;      // timers let go of them in either order
+  l = await log(); check('the corner presses Up and Left', upLeft.test(l), l);
+  await tap('.combos .key'); l = await log(); check('Home presses Up and Left', upLeft.test(l), l);
   const c = await at('.pad', .5, .5), u = await at('.pad', .5, .1);
   await touch('touchStart', c); await touch('touchStart', c, u); await touch('touchEnd');
   l = await log(); check('two fingers: center, then Up', /^\+select \+up (-up -select|-select -up)$/.test(l), l);

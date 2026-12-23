@@ -4,9 +4,10 @@ An emulator for cheap MP3 players that boots real, unmodified Rockbox firmware
 images in the browser. You see the player's screen, press its keys and hear its
 sound. A headless program does the same for tests.
 
-**Early test.** Only the YP3 runs so far.
+**Early test.** The YP3 runs. The YP3-T28M boots, with its touch panel and keys,
+but has only been tried without a page.
 
-Works, checked in Chromium on a PC:
+Works on the YP3, checked in Chromium on a PC:
 
 - A release package boots to the menu, with the card files it came with.
 - Keys, the screen and its brightness, sleep and power-off.
@@ -47,7 +48,7 @@ own open drivers use.
 ## Layout
 
 - `emu/`: the emulator, in C. `cpu.c`, `decode.c`: the processor. `sl6801.c`: the
-  YP3's chip. `yp3.c`: its board. `machine.h` is what lies between them.
+  chip of the YP3 and the YP3-T28M. `yp3.c`, `yp3t28m.c`: their boards. `machine.h` is what lies between them.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.
 

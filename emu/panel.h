@@ -11,6 +11,10 @@ struct panel {
     bool normal_inverted;           /* INVON shows RGB565 as itself */
     uint16_t *pixels;               /* width * height, RGB565 */
     bool on, asleep, inverted, changed;
+    bool tearing_out;               /* its TE output is on */
+    /* vertical scroll: scroll_rows from scroll_top on show panel memory
+     * from row scroll_start on; the rest stays */
+    unsigned scroll_top, scroll_rows, scroll_start;
     uint8_t command, args[16];
     unsigned nargs;
     unsigned x0, x1, y0, y1, x, y;
@@ -22,6 +26,8 @@ struct panel *panel_new(unsigned width, unsigned height, unsigned col_offset,
 void panel_reset(struct panel *p);
 void panel_command(struct panel *p, uint8_t command);
 void panel_data(struct panel *p, const uint8_t *bytes, unsigned n);
+/* The TE output: high while the panel is between two refreshes. */
+bool panel_in_blank(const struct panel *p, uint64_t now_ns);
 /* What a person sees, RGB565, into out. */
 void panel_view(const struct panel *p, uint16_t *out);
 void panel_free(struct panel *p);

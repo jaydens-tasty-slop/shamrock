@@ -2,6 +2,7 @@
 /* The SL6801 SoC, as far as Rockbox's own drivers use it. */
 #ifndef SHAMROCK_SL6801_H
 #define SHAMROCK_SL6801_H
+#include "i2c.h"
 #include "machine.h"
 
 struct sl6801;
@@ -16,6 +17,8 @@ struct sl6801_board {
     /* A plain input pad nothing here drives: its level, given the pull
      * (-1 down, 0 none, 1 up). */
     bool (*pad)(struct sl6801 *s, unsigned bank, unsigned pin, int pull);
+    /* Output latches set or cleared; NULL: nothing listens. */
+    void (*out)(struct sl6801 *s, unsigned bank, uint32_t pins, bool high);
     void (*key)(struct sl6801 *s, const char *name, bool down);
 };
 struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
@@ -23,6 +26,9 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
 struct machine *sl6801_machine(struct sl6801 *s);
 /* The PMU's key input (the centre key). */
 void sl6801_pmu_key(struct sl6801 *s, bool down);
+/* The one chip on the tuner's I2C bus (none: NULL), freed with the machine. */
+void sl6801_attach_i2c(struct sl6801 *s, struct i2c_device *d);
+struct i2c_device *sl6801_i2c(struct sl6801 *s);
 /* The board's own bits: which keys are down. */
 extern uint32_t *sl6801_keys(struct sl6801 *s);
 #endif

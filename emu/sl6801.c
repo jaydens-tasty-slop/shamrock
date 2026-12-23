@@ -21,7 +21,7 @@
 #define MS 1000000ull
 
 enum { EV_LCD, EV_DAC, EV_ADC, EV_PMU, EV_SLOW_CLOCK, EV_WATCHDOG, EV_SD,
-       EV_KEY_LONG, EVENTS };
+       EV_I2C,       EV_KEY_LONG, EVENTS };
 
 struct sl6801 {
     struct machine m;               /* first: the core's view */
@@ -30,6 +30,7 @@ struct sl6801 {
     uint64_t at[EVENTS];
     uint8_t pmu[256];
     uint32_t keys;
+    struct i2c_device *i2c, *talking;   /* on the bus; answered the START */
     uint32_t sd_lba, sd_flags;      /* the data command under way */
     bool pmu_key_down;
     uint64_t dac_end;               /* when the DAC's FIFO last ran dry */
@@ -41,6 +42,8 @@ struct sl6801 {
 
 struct machine *sl6801_machine(struct sl6801 *s) { return &s->m; }
 uint32_t *sl6801_keys(struct sl6801 *s) { return &s->keys; }
+void sl6801_attach_i2c(struct sl6801 *s, struct i2c_device *d) { s->i2c = d; }
+struct i2c_device *sl6801_i2c(struct sl6801 *s) { return s->i2c; }
 
 static void schedule(struct sl6801 *s, int ev, uint64_t at)
 {
@@ -166,6 +169,7 @@ static bool dma_write(struct sl6801 *s, uint32_t a, uint32_t v)
 }
 
 /* ---- LCD controller (0x40095000) ---- */
+#define CLK_LCD     0x4008010cu
 #define LCD_STATUS  0x40095014u
 #define LCD_DONE    0x80000000u
 #define LCD_BUSY    0x60000000u
@@ -195,7 +199,8 @@ static void lcd_start(struct sl6801 *s, uint32_t control)
     if (from)
         panel_data(p, from, n);
     R(s, LCD_STATUS) |= LCD_BUSY;
-    schedule(s, EV_LCD, s->m.now + n * 127);        /* a frame in 5.2 ms */
+    /* measured: the YP3's frame in 5.2 ms with the 96 MHz divided by 6 */
+    schedule(s, EV_LCD, s->m.now + n * 127ull * (((R(s, CLK_LCD) >> 8) & 0xf) + 1) / 6);
 }
 
 static void lcd_done(struct sl6801 *s)
@@ -448,6 +453,34 @@ static bool gpio_write(struct sl6801 *s, uint32_t a, uint32_t v)
     return false;
 }
 
+/* ---- I2C (0x40089000) ---- */
+#define I2C(r)      (0x40089000u + (r))
+#define I2C_GO      0x80000000u
+#define I2C_NACK    (1u << 15)
+enum { I2C_START = 1, I2C_READ = 2, I2C_STOP = 8 };
+
+static void i2c_command(struct sl6801 *s, uint32_t v)
+{
+    uint8_t byte = R(s, I2C(8));
+    unsigned bits = v & (I2C_START | I2C_READ) || s->talking ? 9 : 1;
+
+    R(s, I2C(4)) = v;
+    if (v & I2C_START) {
+        struct i2c_device *d = s->i2c;
+        s->talking = d && d->address == byte >> 1 && d->start(d, byte & 1) ? d : NULL;
+        if (!s->talking)
+            R(s, I2C(0x10)) |= I2C_NACK;
+    } else if (v & I2C_READ) {
+        R(s, I2C(0xc)) = s->talking ? s->talking->read(s->talking) : 0xff;
+    } else if (s->talking) {            /* else a STOP alone, after a NACK */
+        s->talking->write(s->talking, byte);
+    }
+    if (v & I2C_STOP)
+        s->talking = NULL;
+    schedule(s, EV_I2C, s->m.now +
+             bits * 1000000000ull / (24000000u >> ((R(s, I2C(0)) & 0xf) + 1)));
+}
+
 /* ---- the bus ---- */
 static uint32_t read_word(struct sl6801 *s, uint32_t a)
 {
@@ -509,10 +542,16 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
         if (v & 1)
             lcd_start(s, v);
         return;
-    case 0x40081074u: case 0x40081078u: /* bank 1's output latch */
-        if (v & (1u << 10) && a == 0x40081078u)
+    case 0x40081034u: case 0x40081038u: case 0x40081074u: case 0x40081078u:
+    case 0x400810b4u: case 0x400810b8u: case 0x400810f4u: case 0x400810f8u: {
+        unsigned bank = (a - 0x40081000u) / 0x40;       /* output latches */
+        bool high = (a & 0x3f) == 0x34;
+        if (bank == 1 && !high && v & (1u << 10))
             panel_reset(s->m.panel);
+        if (s->board->out)
+            s->board->out(s, bank, v, high);
         return;
+    }
     case 0x40083010u: case 0x40083018u: /* watchdog feed and enable */
         R(s, a) = v;
         schedule(s, EV_WATCHDOG, R(s, 0x40083018u) & 1 ? s->m.now + 16000 * MS
@@ -524,13 +563,15 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
         s->m.brightness = period ? (v & 0xffff) * 100 / period : 0;
         return;
     }
-    case 0x40089004u:                   /* tuner I2C: nobody answers yet */
-        R(s, a) = v & ~0xd0000000u & ~9u;
-        if (v >> 31)
-            R(s, 0x40089010u) |= 1u << 15;
+    case I2C(0):
+        R(s, a) = v & ~I2C_GO;          /* its reset is over at once */
         return;
-    case 0x40089010u:
-        R(s, a) = (v & ~(1u << 15)) | (R(s, a) & ~v & 1u << 15);
+    case I2C(4):
+        if (v & I2C_GO)
+            i2c_command(s, v);
+        return;
+    case I2C(0x10):
+        R(s, a) &= ~v;
         return;
     }
     R(s, a) = v;
@@ -571,6 +612,7 @@ static void run_events(struct machine *m)
             break;
         case EV_WATCHDOG: m->stop = STOP_WATCHDOG; break;
         case EV_SD: sd_done(s); break;
+        case EV_I2C: R(s, I2C(4)) &= ~(I2C_GO | I2C_START | I2C_STOP); break;
         case EV_KEY_LONG: pmu_event(s, 0x31, 0x20); break;
         }
     }
@@ -670,5 +712,6 @@ void machine_free(struct machine *m)
     panel_free(m->panel);
     sdcard_free(m->card);
     free(m->ram);
+    free(((struct sl6801 *)m)->i2c);
     free(m);
 }
