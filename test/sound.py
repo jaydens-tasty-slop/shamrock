@@ -27,9 +27,6 @@ FORMATS = {"wav": ([], 75), "flac": ([], 75), "mp3": (["-b:a", "192k"], 60),
            "opus": (["-c:a", "libopus", "-b:a", "128k"], 40)}
 
 
-# The YP3-T28M stutters in the others, whether or not the player does.
-DEFAULT = {"yp3-t28m": ["wav", "flac", "mp3"]}
-
 
 def signal() -> np.ndarray:
     """Left a sweep, right a chord under a tremolo, both with silence at the
@@ -64,7 +61,7 @@ def tap(x: int, y: int) -> list[str]:
 # From switching on to the list of the card's files with the test file in it, and
 # what plays it: past the welcome screen, home, Files.
 FILES = {"yp3": (["run 7000", *press("up", "left"), *press("select")], press("select")),
-         "yp3-t28m": (["run 12000", *tap(120, 290), "run 3000", *tap(120, 75)], tap(120, 75))}
+         "yp3-t28m": (["run 12000", *tap(90, 36), "run 3000", *tap(120, 75)], tap(120, 75))}
 
 
 def play(player: str, package: str, file: Path, out: Path) -> str:
@@ -141,7 +138,7 @@ def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     player, package, *names = sys.argv[1:]
-    names = names or DEFAULT.get(player, list(FORMATS))
+    names = names or list(FORMATS)
     with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(3) as pool:
         folders = {n: Path(d, n) for n in names}
         for f in folders.values():

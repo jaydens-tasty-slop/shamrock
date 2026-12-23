@@ -40,7 +40,8 @@ try {
   const note = await js(`document.getElementById('dev-note').textContent`);
   check('it says what it was built from: ' + note, note.includes('master 0123456789') && note.includes("emulator only, don't flash"));
   await boot(12000); await shot('touch-1-welcome');
-  await tapAt(120, 290); await shot('touch-2-home');
+  await tapAt(90, 36);              // closes a new card's welcome screen; on the menu's title, nothing
+  await shot('touch-2-home');
   const home = await picture();
   const inside = await tapAt(120, 212); await shot('touch-3-settings');
   check('a tap opens a row', inside !== home);

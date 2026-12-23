@@ -5,9 +5,8 @@ images in the browser. You see the player's screen, press its keys and hear its
 sound. A headless program does the same for tests.
 
 **Early test.** The YP3 runs, and the YP3-T28M from a dev build: its menus answer
-taps, drags and swipes from the edges, and its keys. WAV,
-FLAC and MP3 play exactly; Vorbis, AAC and Opus stutter, and we don't know yet
-whether they do on the player.
+taps, drags and swipes from the edges, and its keys. Vorbis, AAC and Opus stutter
+in its first dev build, as they did on the player; that is fixed in Rockbox since.
 
 Works on the YP3, checked in Chromium on a PC:
 
@@ -47,12 +46,13 @@ own open drivers use.
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PACKAGE     # the page with a YP3-T28M build, by touch
     node test/page.mjs              # the page alone, with a stand-in emulator
+    test/flashtime.c                # a plugin that times code in flash, here and on a player
 
 `cpu_vs_qemu.py` needs `make build/cputest`, qemu-system-arm and arm-none-eabi-gcc.
 
 ## Layout
 
-- `emu/`: the emulator, in C. `cpu.c`, `decode.c`: the processor. `sl6801.c`: the
+- `emu/`: the emulator, in C. `cpu.c`, `decode.c`, `fpu.c`: the processor. `sl6801.c`: the
   chip of the YP3 and the YP3-T28M. `yp3.c`, `yp3t28m.c`: their boards. `machine.h`
   is what lies between them.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
