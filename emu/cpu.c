@@ -16,6 +16,7 @@
 
 enum { NMI = 2, HARDFAULT, MEMFAULT, BUSFAULT, USAGEFAULT, SVCALL = 11, DEBUGMON,
        PENDSV = 14, SYSTICK, IRQ0 };
+#define ARRAY(a)   (sizeof (a) / sizeof *(a))
 #define EXCEPTIONS 256              /* with 240 interrupts, the architecture's most */
 
 enum { CFSR_IACC = 1u << 0, CFSR_IBUS = 1u << 8, CFSR_PRECISE = 1u << 9,
@@ -32,8 +33,19 @@ struct region {
     uint8_t *has_ops;               /* per 1 << PAGE_SHIFT bytes */
 };
 
+#define DEBUGGER   EXCEPTIONS       /* a "fault" that halts for the debugger */
+struct debug {
+    struct { uint32_t addr; struct op op; } breaks[128];    /* addr 0: none */
+    struct cpu_watch watches[16];                           /* size 0: none */
+    unsigned watching;
+    enum cpu_halt halt;
+    struct cpu_watch hit;
+    bool step;
+};
+
 struct cpu {
     struct machine *m;
+    struct debug *debug;            /* NULL without a debugger */
     uint32_t r[REGS];               /* r15 is unused: pc */
     uint32_t pc;
     uint32_t n, z, c, v;            /* n, v in bit 31; z: 0 means Z; c 0 or 1 */
@@ -215,6 +227,35 @@ static void slow_write(struct cpu *c, uint32_t a, uint32_t v, unsigned size)
         raise_fault(c, BUSFAULT, CFSR_PRECISE | CFSR_BFARVALID);
         c->bfar = a;
     }
+}
+
+/* What the program itself does goes through these, once something is watched. */
+static bool watched(struct cpu *c, uint32_t a, unsigned size, bool write)
+{
+    struct debug *d = c->debug;
+    if (!d || !d->watching)
+        return false;
+    a = unalias(c->m, a);
+    for (struct cpu_watch *w = d->watches; w < d->watches + ARRAY(d->watches); w++)
+        if ((write ? w->write : w->read) && a < w->addr + w->size && w->addr < a + size) {
+            d->halt = HALT_WATCH;
+            d->hit = *w;
+            d->hit.addr = a > w->addr ? a : w->addr;
+            c->fault = DEBUGGER;
+            return true;
+        }
+    return false;
+}
+
+static uint32_t program_read(struct cpu *c, uint32_t a, unsigned size)
+{
+    return watched(c, a, size, false) ? 0 : slow_read(c, a, size);
+}
+
+static void program_write(struct cpu *c, uint32_t a, uint32_t v, unsigned size)
+{
+    if (!watched(c, a, size, true))
+        slow_write(c, a, v, size);
 }
 
 /* ---- the FPU's state ---- */
@@ -809,8 +850,22 @@ static uint16_t fetch16(const struct region *g, uint32_t off)
     return off <= g->size - 2 ? (uint16_t)get(g->mem + off, 2) : 0;
 }
 
+/* Puts the debugger's breakpoint in place of the op at off, if it has one. */
+static void plant(struct debug *d, struct region *g, uint32_t off)
+{
+    struct op *o = &g->ops[off >> 1];
+    if (!d || o->fn == OP_DECODE || o->fn == OP_BREAK)
+        return;
+    for (unsigned i = 0; i < ARRAY(d->breaks); i++)
+        if (d->breaks[i].addr == g->base + off) {
+            d->breaks[i].op = *o;
+            o->fn = OP_BREAK;
+        }
+}
+
 /* Branches become distances in ops when they stay in this memory. */
-static void decode_at(struct region *g, uint32_t off, bool in_it, unsigned cond)
+static void decode_at(struct debug *d, struct region *g, uint32_t off, bool in_it,
+                      unsigned cond)
 {
     struct op *o = &g->ops[off >> 1];
     uint32_t pc = g->base + off;
@@ -835,19 +890,20 @@ static void decode_at(struct region *g, uint32_t off, bool in_it, unsigned cond)
     g->has_ops[off >> PAGE_SHIFT] = 1;
     if (off + 2 < g->size)
         g->has_ops[(off + 2) >> PAGE_SHIFT] = 1;
+    plant(d, g, off);
 }
 
 /* IT decodes to a NOP; its conditions go into the ops it covers. */
-static void decode(struct region *g, uint32_t off)
+static void decode(struct debug *d, struct region *g, uint32_t off)
 {
     uint16_t h = fetch16(g, off);
-    decode_at(g, off, false, 14);
+    decode_at(d, g, off, false, 14);
     if ((h & 0xff00) != 0xbf00 || !(h & 15))
         return;
     unsigned first = h >> 4 & 15, mask = h & 15, count = 4 - __builtin_ctz(mask);
     for (unsigned i = 0, at = off + 2; i < count && at < g->size; i++) {
         unsigned low = i ? mask >> (4 - i) & 1 : first & 1;
-        decode_at(g, at, true, first == 14 ? 14 : (first & 14) | low);
+        decode_at(d, g, at, true, first == 14 ? 14 : (first & 14) | low);
         at += g->ops[at >> 1].len * 2;
     }
 }
@@ -876,11 +932,16 @@ static void run_slice(struct cpu *c)
     uint32_t *const r = c->r;
     uint8_t *const ram = c->ram.mem;
     const uint8_t *const ram_has_ops = c->ram.has_ops;
-    const uint32_t ram_base = c->ram.base, ram_size = c->ram.size;
+    /* while something is watched nothing is in reach of the fast accesses:
+     * a base no address is at, and room for the longest LDM */
+    const bool watching = c->debug && c->debug->watching;
+    const uint32_t ram_base = watching ? 0xffffff80u : c->ram.base;
+    const uint32_t ram_size = watching ? 64 : c->ram.size;
     uint8_t *const ram2 = c->ram2.mem;
     const uint8_t *const ram2_has_ops = c->ram2.has_ops;
     /* where a word can begin in it; 0 without one */
-    const uint32_t ram2_base = c->ram2.base, ram2_size = c->ram2.size ? c->ram2.size - 3 : 0;
+    const uint32_t ram2_base = c->ram2.base;
+    const uint32_t ram2_size = c->ram2.size && !watching ? c->ram2.size - 3 : 0;
     uint32_t n = c->n, z = c->z, cy = c->c, v = c->v;
     int64_t left = c->left;
     uint64_t count = 0;
@@ -916,7 +977,7 @@ static void run_slice(struct cpu *c)
         } else if (a - ram2_base < ram2_size) { \
             type t_; memcpy(&t_, ram2 + (a - ram2_base), size); to = (uint32_t)(int32_t)t_; \
         } else { \
-            c->left = left; to = (uint32_t)(int32_t)(type)slow_read(c, a, size); \
+            c->left = left; to = (uint32_t)(int32_t)(type)program_read(c, a, size); \
             AFTER_SLOW(); \
         } } while (0)
 #define WRITE(addr, value, size) do { \
@@ -930,7 +991,7 @@ static void run_slice(struct cpu *c)
                      ram2_has_ops[(a - ram2_base + size - 1) >> PAGE_SHIFT])) { \
             memcpy(ram2 + (a - ram2_base), &x, size); \
         } else { \
-            c->left = left; slow_write(c, a, x, size); \
+            c->left = left; program_write(c, a, x, size); \
             AFTER_SLOW(); \
         } } while (0)
 #define DONE        do { if (left_now) goto out; NEXT; } while (0)
@@ -954,7 +1015,7 @@ static void run_slice(struct cpu *c)
                 raise_fault(c, BUSFAULT, CFSR_IBUS);
                 goto fault;
             }
-            decode(g, (uint32_t)(op - g->ops) * 2);
+            decode(c->debug, g, (uint32_t)(op - g->ops) * 2);
             next = op;
             NEXT;
         case OP_COND:
@@ -1354,6 +1415,12 @@ static void run_slice(struct cpu *c)
             cy = c->fpu.scr >> 29 & 1;
             v = c->fpu.scr << 3;
             NEXT;
+        case OP_BREAK:
+            left += COST(op);
+            count--;
+            c->fault = DEBUGGER;
+            c->debug->halt = HALT_BREAK;
+            goto fault;
         case OP_NOCP: raise_fault(c, USAGEFAULT, CFSR_NOCP); goto fault;
         case OP_SVC: c->fault = SVCALL; goto out;     /* a HardFault where masked */
         default:
@@ -1394,7 +1461,7 @@ static void run_slice(struct cpu *c)
             return;
         }
     enter:
-        if (target - ram_base < ram_size) {
+        if (target - c->ram.base < c->ram.size) {
             g = &c->ram;
             fetch = 0;
             busy = ~0u;
@@ -1435,12 +1502,206 @@ static void wake_time(struct cpu *c, uint64_t until)
     c->time = end;                          /* left as cycles is set by the caller */
 }
 
+/* ---- for a debugger ---- */
+static struct region *region_of(struct cpu *c, uint32_t addr)
+{
+    return addr - c->ram.base < c->ram.size ? &c->ram :
+           addr - c->ram2.base < c->ram2.size ? &c->ram2 :
+           addr - c->flash.base < c->flash.size ? &c->flash : NULL;
+}
+
+void cpu_debug(struct cpu *c, bool on)
+{
+    if (on && !c->debug)
+        c->debug = calloc(1, sizeof *c->debug);
+    if (on || !c->debug)
+        return;
+    for (unsigned i = 0; i < ARRAY(c->debug->breaks); i++)
+        if (c->debug->breaks[i].addr)
+            cpu_break(c, c->debug->breaks[i].addr, false);
+    free(c->debug);
+    c->debug = NULL;
+}
+
+enum cpu_halt cpu_halted(const struct cpu *c, struct cpu_watch *hit)
+{
+    if (hit && c->debug)
+        *hit = c->debug->hit;
+    return c->debug ? c->debug->halt : HALT_NONE;
+}
+
+void cpu_step(struct cpu *c) { c->debug->step = true; }
+
+bool cpu_break(struct cpu *c, uint32_t addr, bool on)
+{
+    struct debug *d = c->debug;
+    addr = unalias(c->m, addr & ~1u);
+    struct region *g = region_of(c, addr);
+    unsigned i = 0;
+    while (i < ARRAY(d->breaks) && d->breaks[i].addr != addr)
+        i++;
+    if (!g || on == (i < ARRAY(d->breaks)))
+        return g;
+    struct op *o = &g->ops[(addr - g->base) >> 1];
+    if (!on) {
+        d->breaks[i].addr = 0;
+        if (o->fn == OP_BREAK)
+            *o = d->breaks[i].op;
+        return true;
+    }
+    for (i = 0; i < ARRAY(d->breaks) && d->breaks[i].addr; i++) {}
+    if (i == ARRAY(d->breaks))
+        return false;
+    d->breaks[i].addr = addr;
+    plant(d, g, addr - g->base);
+    return true;
+}
+
+bool cpu_watch(struct cpu *c, struct cpu_watch w, bool on)
+{
+    struct debug *d = c->debug;
+    w.addr = unalias(c->m, w.addr);
+    for (unsigned i = 0; i < ARRAY(d->watches); i++) {
+        struct cpu_watch *o = &d->watches[i];
+        if (on ? !o->size : o->addr == w.addr && o->size == w.size &&
+                            o->read == w.read && o->write == w.write) {
+            *o = on ? w : (struct cpu_watch){ 0 };
+            d->watching += on ? 1 : -1;
+            return true;
+        }
+    }
+    return !on;
+}
+
+/* One instruction: it ends at a branch's target, as the slice has no time
+ * left, or at a breakpoint on what follows it. */
+static void one_instruction(struct cpu *c)
+{
+    struct debug *d = c->debug;
+    struct region *g = region_of(c, c->pc);
+    uint32_t here = c->pc, after = 0;
+    bool here_too = false, after_too = false;
+
+    if (g) {
+        struct op *o = &g->ops[(here - g->base) >> 1];
+        for (unsigned i = 0; i < ARRAY(d->breaks); i++)
+            here_too |= d->breaks[i].addr == here;
+        if (here_too)
+            cpu_break(c, here, false);
+        if (o->fn == OP_DECODE)
+            decode(d, g, here - g->base);
+        after = here + o->len * 2;
+        for (unsigned i = 0; i < ARRAY(d->breaks); i++)
+            after_too |= d->breaks[i].addr == after;
+        cpu_break(c, after, true);
+    }
+    run_slice(c);
+    if (after && !after_too)
+        cpu_break(c, after, false);
+    if (here_too)
+        cpu_break(c, here, true);
+    if (c->fault == DEBUGGER && d->halt == HALT_BREAK)
+        c->fault = 0;
+}
+
+/* After an instruction or a slice: true to come back from cpu_run(). */
+static bool halts(struct cpu *c)
+{
+    struct debug *d = c->debug;
+    if (c->fault == DEBUGGER) {
+        c->fault = 0;
+        return true;
+    }
+    if (c->fault && c->fault != SVCALL)     /* taken when it goes on */
+        d->halt = HALT_FAULT;
+    else
+        d->halt = d->step ? HALT_STEP : HALT_NONE;
+    return d->halt;
+}
+
+uint32_t cpu_get(struct cpu *c, enum cpu_register n)
+{
+    if (n < REG_PC)
+        return c->r[n];
+    if (n >= REG_S0)
+        return n == REG_FPSCR ? c->fpu.scr : c->fpu.s[n - REG_S0];
+    switch (n) {
+    case REG_PC: return c->pc;
+    case REG_XPSR: return psr(c);
+    case REG_MSP: return mrs(c, 8);
+    case REG_PSP: return mrs(c, 9);
+    case REG_PRIMASK: return c->primask;
+    case REG_BASEPRI: return c->basepri;
+    case REG_FAULTMASK: return c->faultmask;
+    default: return c->control;
+    }
+}
+
+void cpu_set(struct cpu *c, enum cpu_register n, uint32_t v)
+{
+    if (n < REG_PC) {
+        c->r[n] = v;
+    } else if (n >= REG_S0) {
+        *(n == REG_FPSCR ? &c->fpu.scr : &c->fpu.s[n - REG_S0]) =
+            n == REG_FPSCR ? v & FPSCR_BITS : v;
+    } else if (n == REG_PC) {
+        if (c->pc != (v & ~1u))
+            c->fault = 0;                   /* the fault it halted for is off */
+        c->pc = v & ~1u;
+    } else if (n == REG_XPSR) {
+        set_flags(c, v);
+        c->ge = v >> 16 & 15;
+    } else {
+        static const uint8_t special[] = { 8, 9, 16, 17, 19, 20 };
+        msr(c, special[n - REG_MSP], v, 0);
+    }
+}
+
+bool cpu_read(struct cpu *c, uint32_t addr, uint8_t *to, uint32_t n)
+{
+    const uint8_t *p = guest_ptr(c->m, addr, n);
+    if (p) {
+        memcpy(to, p, n);
+        return true;
+    }
+    for (uint32_t size; n; addr += size, to += size, n -= size) {
+        if (addr >> 20 != 0xe00 && !is_io(c->m, addr) && addr >= c->m->rom_size)
+            return false;
+        size = !(addr & 3) && n >= 4 ? 4 : !(addr & 1) && n >= 2 ? 2 : 1;
+        uint32_t v = slow_read(c, addr, size);
+        memcpy(to, &v, size);
+    }
+    return true;
+}
+
+bool cpu_write(struct cpu *c, uint32_t addr, const uint8_t *from, uint32_t n)
+{
+    uint8_t *p = guest_ptr(c->m, addr, n);
+    if (p) {
+        memcpy(p, from, n);
+        guest_wrote(c->m, addr, n);
+        return true;
+    }
+    for (uint32_t size; n; addr += size, from += size, n -= size) {
+        if (addr >> 20 != 0xe00 && !is_io(c->m, addr))
+            return false;
+        size = !(addr & 3) && n >= 4 ? 4 : !(addr & 1) && n >= 2 ? 2 : 1;
+        slow_write(c, addr, get(from, size), size);
+    }
+    return true;
+}
+
 void cpu_run(struct cpu *c, uint64_t until)
 {
     struct machine *m = c->m;
+    if (c->fault)                           /* the debugger has seen it */
+        take_fault(c);
     uint64_t at = now(c);
 
     while (at >> NS_SHIFT < until && !m->stop) {
+        bool step = c->debug && c->debug->step;
+        if (step)
+            c->asleep = false;
         m->now = at >> NS_SHIFT;
         if (m->next_event <= m->now)
             m->run_events(m);
@@ -1464,7 +1725,7 @@ void cpu_run(struct cpu *c, uint64_t until)
         c->left = 0;
         c->time = at;
         c->cycle = begin;
-        if (c->recheck || c->asleep) {
+        if ((c->recheck || c->asleep) && !step) {
             unsigned e = most_urgent(c);
             c->recheck = false;
             /* WFI wakes for what PRIMASK holds back, too */
@@ -1480,7 +1741,7 @@ void cpu_run(struct cpu *c, uint64_t until)
                     break;
             }
         }
-        if (c->called) {
+        if (c->called && !step) {
             take_call(c);
             if (m->stop)
                 break;
@@ -1498,20 +1759,27 @@ void cpu_run(struct cpu *c, uint64_t until)
             continue;
         }
         int64_t taken = -c->left;           /* cycles take() used */
-        int64_t cycles = c->time > at ? (int64_t)((c->time - at) / c->per_cycle) + 1 : 1;
+        int64_t cycles = c->time > at && !step ? (int64_t)((c->time - at) / c->per_cycle) + 1 : 1;
         c->time = at + (uint64_t)cycles * c->per_cycle;
         c->cycle = begin + (uint64_t)cycles;
         c->left = cycles - taken;
         c->leave = false;
-        if (c->left > 0)
+        if (step)
+            one_instruction(c);
+        else if (c->left > 0)
             run_slice(c);
-        if (c->fault)
-            take_fault(c);
         if (c->exc_return) {
             uint32_t how = c->exc_return;
             c->exc_return = 0;
             return_from_exception(c, how);
         }
+        if (c->debug && halts(c)) {
+            c->debug->step = false;
+            at = now(c);
+            break;
+        }
+        if (c->fault)
+            take_fault(c);
         at = now(c);
     }
     m->now = at >> NS_SHIFT;
@@ -1555,6 +1823,7 @@ void cpu_free(struct cpu *c)
     region_free(&c->ram);
     region_free(&c->ram2);
     region_free(&c->flash);
+    free(c->debug);
     free(c);
 }
 
@@ -1568,6 +1837,7 @@ void cpu_reset(struct cpu *c)
     c->ram = old.ram;
     c->ram2 = old.ram2;
     c->flash = old.flash;
+    c->debug = old.debug;
     c->instructions = old.instructions;
     c->idle = old.idle;
     c->time = m->now << NS_SHIFT;

@@ -4,15 +4,18 @@
  * script always gives the same result. See usage(). */
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "gdb.h"
 #include "panel.h"
 #include "session.h"
 
 static struct session s;
+static struct gdb *gdb;
 static FILE *wav;
 static uint32_t wav_frames, wav_rate;
 
@@ -21,8 +24,10 @@ static void usage(void)
     fprintf(stderr,
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH] [add=/CARD/PATH=FILE]...\n"
+        "                [gdb=PORT]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "time: the player's clock at the start, seconds since 1970, local.\n"
+        "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
         "commands on stdin:\n"
         "  run MS            let guest time pass; answers the time and the state\n"
         "  key NAME down|up  up down left right select power volup voldown ... usb\n"
@@ -35,6 +40,8 @@ static void usage(void)
         "  trap ADDR =VALUE  or it only answers VALUE\n"
         "  call ADDR R0 R1   an interrupt that calls the guest function there\n"
         "  card FILE         the card's image as it is now\n"
+        "  gdb PORT [ADDR]   let GDB connect to 127.0.0.1:PORT, during run too; ADDR: of\n"
+        "                    __threads, so that its first stop names the right thread\n"
         "  regs, stats, quit\n");
     exit(2);
 }
@@ -184,25 +191,68 @@ static const char *write_card(const char *name)
     return fclose(f) || !ok ? CANT_WRITE : NULL;
 }
 
-static const char *command(char *line)
+static const char *const NO_COMMAND = "unknown command or wrong number of words";
+
+static unsigned split(char *line, char *word[6])
 {
-    char *word[6] = { 0 };
     unsigned n = 0;
     for (char *w = strtok(line, " \r\n"); w && n < 6; w = strtok(NULL, " \r\n"))
         word[n++] = w;
-    if (!n)
-        return "no command";
-    if (!strcmp(word[0], "run") && n == 2) {
-        session_run(&s, s.m->now + (uint64_t)(atof(word[1]) * 1e6));
-        printf("ok %.3f %s\n", s.m->now / 1e6, session_end_reason(&s));
-    } else if (!strcmp(word[0], "key") && n == 3) {
+    return n;
+}
+
+/* key and touch, which the debugger can use as well */
+static const char *input(char *word[6], unsigned n)
+{
+    if (n == 3 && !strcmp(word[0], "key")) {
         s.m->key(s.m, word[1], !strcmp(word[2], "down"));
-        puts("ok");
-    } else if (!strcmp(word[0], "touch") && n == 5) {
+    } else if (n == 5 && !strcmp(word[0], "touch")) {
         if (!s.m->touch)
             return "this player has no touch panel";
         s.m->touch(s.m, atoi(word[1]), atoi(word[2]), atoi(word[3]),
                    !strcmp(word[4], "down"));
+    } else {
+        return NO_COMMAND;
+    }
+    return NULL;
+}
+
+static const char *monitor(char *line)
+{
+    char *word[6];
+    return input(word, split(line, word));
+}
+
+static const char *open_gdb(const char *port, const char *threads)
+{
+    if (gdb)
+        gdb_close(gdb);
+    gdb = gdb_open(&s, atoi(port), threads ? strtoul(threads, NULL, 0) : 0, monitor);
+    return gdb ? NULL : "can't listen on that port";
+}
+
+static const char *command(char *line)
+{
+    char *word[6] = { 0 };
+    unsigned n = split(line, word);
+    if (!n)
+        return "no command";
+    if (!strcmp(word[0], "run") && n == 2) {
+        uint64_t until = s.m->now + (uint64_t)(atof(word[1]) * 1e6);
+        if (gdb)
+            gdb_run(gdb, until);
+        else
+            session_run(&s, until);
+        printf("ok %.3f %s\n", s.m->now / 1e6, session_end_reason(&s));
+    } else if (!strcmp(word[0], "key") || !strcmp(word[0], "touch")) {
+        const char *e = input(word, n);
+        if (e)
+            return e;
+        puts("ok");
+    } else if (!strcmp(word[0], "gdb") && (n == 2 || n == 3)) {
+        const char *e = open_gdb(word[1], word[2]);
+        if (e)
+            return e;
         puts("ok");
     } else if (!strcmp(word[0], "fb") && n == 2) {
         const char *e = fb(word[1]);
@@ -271,9 +321,22 @@ static const char *command(char *line)
                (unsigned long long)cpu_instructions(s.cpu), s.m->now / 1e6,
                cpu_idle(s.cpu) / 1e6, clock() * 1e3 / CLOCKS_PER_SEC);
     } else {
-        return "unknown command or wrong number of words";
+        return NO_COMMAND;
     }
     return NULL;
+}
+
+/* The next line of stdin; the debugger gets its answers meanwhile. */
+static bool next_line(char *line, int size)
+{
+    while (gdb) {
+        struct pollfd p[2] = { { 0, POLLIN, 0 }, { gdb_fd(gdb), POLLIN, 0 } };
+        if (poll(p, 2, -1) > 0 && p[1].revents)
+            gdb_poll(gdb);
+        if (p[0].revents)
+            break;
+    }
+    return fgets(line, size, stdin);
 }
 
 static struct sdcard *read_card(const char *name)
@@ -320,7 +383,7 @@ int main(int argc, char **argv)
 
     for (int i = 2; i < argc; i++) {
         static const char *const known[] = { "package=", "flash=", "card=", "mib=",
-                                             "time=", "add=/" };
+                                             "time=", "add=/", "gdb=" };
         bool found = false;
         for (size_t k = 0; k < sizeof known / sizeof *known; k++)
             found |= !strncmp(argv[i], known[k], strlen(known[k]));
@@ -374,15 +437,26 @@ int main(int argc, char **argv)
     s.m->audio = on_audio;
     s.m->log = on_log;
     s.m->trap = on_trap;
+    if ((value = option(argc, argv, "gdb"))) {
+        if ((error = open_gdb(value, NULL))) {
+            printf("error %s\n", error);
+            return 1;
+        }
+        fprintf(stderr, "waiting for GDB on 127.0.0.1:%s\n", value);
+        gdb_wait(gdb);
+    }
+    setvbuf(stdin, NULL, _IONBF, 0);    /* next_line() asks poll() */
     puts("ok ready");
     fflush(stdout);
-    while (fgets(line, sizeof line, stdin) && strncmp(line, "quit", 4)) {
+    while (next_line(line, sizeof line) && strncmp(line, "quit", 4)) {
         const char *e = command(line);
         if (e)
             printf("error %s\n", e);
         fflush(stdout);
     }
     wav_close();
+    if (gdb)
+        gdb_close(gdb);
     session_free(&s);
     return 0;
 }

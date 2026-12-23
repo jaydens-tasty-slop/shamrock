@@ -60,6 +60,8 @@ bool session_run(struct session *s, uint64_t until)
 {
     while (s->m->now < until && !s->m->stop) {
         cpu_run(s->cpu, until);
+        if (cpu_halted(s->cpu, NULL))
+            return true;
         if (s->m->stop == STOP_REBOOT) {
             machine_reset(s->m);
             cpu_reset(s->cpu);

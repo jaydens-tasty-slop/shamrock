@@ -58,7 +58,9 @@ enum fn {
     OP_VPUT2, OP_VGET2,             /* singles n, n + 1 and registers d, m */
     OP_VMSR, OP_VMRS,               /* d; 15: the flags */
     OP_NOCP,                        /* a coprocessor there isn't */
-    OP_NOP, OP_WFI, OP_CPS, OP_MRS, OP_MSR, OP_SVC, OP_UNDEFINED, OP_COUNT
+    OP_NOP, OP_WFI, OP_CPS, OP_MRS, OP_MSR, OP_SVC, OP_UNDEFINED,
+    OP_BREAK,                       /* a debugger's; the real op is kept aside */
+    OP_COUNT
 };
 
 struct op {

@@ -9,7 +9,7 @@ HEADERS = $(wildcard emu/*.h emu/xz/*.h)
 EMSDK = docker.io/emscripten/emsdk:4.0.10
 EMCC_RUN ?= podman run --rm -v $(CURDIR):/src -w /src $(EMSDK)
 
-build/shamrock: $(CORE:%=build/%.o) build/headless.o
+build/shamrock: $(CORE:%=build/%.o) build/gdb.o build/headless.o
 	$(CC) -o $@ $^ -lm
 build/%.o: emu/%.c $(HEADERS)
 	@mkdir -p $(@D)
