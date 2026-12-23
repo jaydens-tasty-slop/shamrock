@@ -643,6 +643,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->cpuid = 0x410fc241u;
     m->irqs = 128;
     m->systick_ref_hz = 1000000;
+    m->rom_size = 0x5c000;
     m->io_base = IO_BASE;
     m->io_size = IO_SIZE;
     m->io2_base = NOR_BASE;

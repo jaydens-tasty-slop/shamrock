@@ -17,15 +17,15 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Emulator
         run: make wasm EMCC_RUN="docker run --rm -u $(id -u) -v $PWD:/src -w /src docker.io/emscripten/emsdk:4.0.10"
       - name: The builds it offers
         run: tools/fetch-release.sh d6e563558b-261222 yp3
       - name: Boot it once
         run: node test/card.mjs build/packages/*yp3*.tar.xz
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

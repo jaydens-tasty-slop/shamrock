@@ -23,6 +23,9 @@ struct machine {
     unsigned irqs;
     uint32_t systick_ref_hz;        /* the external SysTick clock */
     uint32_t io_base, io_size, io2_base, io2_size;  /* what io_read answers */
+    /* The boot ROM at address 0, which Shamrock doesn't have: it reads as 0.
+     * On the player a read through NULL lands there and doesn't fault. */
+    uint32_t rom_size;
 
     /* set by the core: guest time now (ns), and an interrupt line's level */
     uint64_t now;

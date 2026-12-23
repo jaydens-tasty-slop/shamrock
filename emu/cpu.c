@@ -166,6 +166,8 @@ static uint32_t slow_read(struct cpu *c, uint32_t a, unsigned size)
         look_around(c);
         return v;
     }
+    if (a < m->rom_size)
+        return 0;
     raise_fault(c, BUSFAULT, CFSR_PRECISE | CFSR_BFARVALID);
     c->bfar = a;
     return 0;
