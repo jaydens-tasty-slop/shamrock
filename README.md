@@ -22,11 +22,11 @@ On an iPhone 12 only the speed test has run, and it is fast enough for them all
 (`docs/cpu-core.md`). Not tested yet: the players themselves there, Firefox, and the sound against a recording
 of a real player.
 
-Its USB (YP3, YP3-T28M, YP4, M7): the headless program connects the player to a USB/IP
+Its USB: the headless program connects the player to a USB/IP
 client on this PC, Linux's own among them, with Rockbox's USB stack and driver as they are
 (`docs/usb.md`).
 
-Not there: the radio, the microphone (it records silence), Bluetooth, and the TS17's and TS28's USB.
+Not there: the radio, the microphone (it records silence) and Bluetooth.
 Speeds are close to the player's, not exact, so don't use it to measure how fast
 the firmware is. The TS17's and TS28's caches aren't modelled: their code in flash and in the
 large RAM runs faster than on the player. On the YP3-T28M, eleven functions that run from flash take within 3% of the
@@ -95,7 +95,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
 - `emu/`: the emulator, in C. `cpu.c`, `decode.c`, `fpu.c`: the processor. `sl6801.c`: the
   chip of the YP3 and the YP3-T28M, and its sibling in the YP4 and the M7, the SL6806.
   `yp3.c`, `yp3t28m.c`, `yp4.c`, `m7.c`: their boards. `lark.c`: the
-  chip of the TS17 and the TS28. `tengsen.c`: their boards. `musb.c`: the USB controller of the
+  chip of the TS17 and the TS28. `tengsen.c`: their boards. `larkusb.c`: their USB controller. `musb.c`: the USB controller of the
   first four; `usbhost.c`, `usbip.c`: the PC at the other end of its cable. `machine.h` is what lies between them.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.

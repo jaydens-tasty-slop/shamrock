@@ -13,6 +13,7 @@
 #include <string.h>
 #include <time.h>
 #include "lark.h"
+#include "larkusb.h"
 #include "panel.h"
 #include "sdcard.h"
 
@@ -30,12 +31,15 @@
 #define IO_BASE     0x40000000u
 #define IO_SIZE     0x00070000u
 
+#define USB_BASE    0x40050000u
+#define IRQ_USB     0xb
+
 #define US 1000ull
 #define MS 1000000ull
 #define PINS 96u
 #define CLK32M 32000000u
 
-enum { EV_LCD, EV_PCM, EV_CAPTURE, EV_SD, EV_TE, EV_TIMER, EV_WATCHDOG, EV_BOARD,
+enum { EV_LCD, EV_PCM, EV_CAPTURE, EV_SD, EV_TE, EV_TIMER, EV_WATCHDOG, EV_BOARD, EV_USB,
        EVENTS };
 
 struct lark {
@@ -48,6 +52,7 @@ struct lark {
     uint32_t keys;
     bool onoff, usb;
     void (*tick)(struct lark *l);
+    struct larkusb *port;
     struct i2c_device *i2c, *talking;
     uint64_t i2c_from;              /* when the transfer began, or NEVER */
     uint8_t i2c_fifo[16];
@@ -65,7 +70,11 @@ uint32_t *lark_keys(struct lark *l) { return &l->keys; }
 void lark_attach_i2c(struct lark *l, struct i2c_device *d) { l->i2c = d; }
 struct i2c_device *lark_i2c(struct lark *l) { return l->i2c; }
 void lark_pmu_key(struct lark *l, bool down) { l->onoff = down; }
-void lark_usb_power(struct lark *l, bool on) { l->usb = on; }
+void lark_usb_power(struct lark *l, bool on)
+{
+    l->usb = on;
+    larkusb_cable(l->port, on);
+}
 
 static void schedule(struct lark *l, int ev, uint64_t at)
 {
@@ -82,7 +91,20 @@ void lark_board_timer(struct lark *l, uint64_t at, void (*tick)(struct lark *l))
     schedule(l, EV_BOARD, at);
 }
 
+/* The USB host's next turn: at once, but not while the bus is busy. */
+static void usb_wake(struct usb_port *p)
+{
+    struct lark *l = p->owner;
+    uint64_t at = l->m.now < p->busy ? p->busy : l->m.now + 1;
+    if (p->turn && at < l->at[EV_USB])
+        schedule(l, EV_USB, at);
+}
+
 /* ---- clocks ---- */
+#define RESET0      0x40000000u     /* 0: held in reset */
+#define CLKEN0      0x40001004u
+#define USB_CLOCK   (1u << 10)
+#define USB_RESETS  (3u << 10)
 #define PLL_HZ      192000000u
 #define SYSCLK      0x40001000u
 #define SYSCLK_BOOT 0x12u           /* the PLL / 2 */
@@ -656,6 +678,8 @@ static uint32_t read_word(struct lark *l, uint32_t a)
 
 static uint32_t io_read(struct machine *m, uint32_t a, unsigned size)
 {
+    if (a - USB_BASE < LARKUSB_SIZE)
+        return larkusb_read(((struct lark *)m)->port, a - USB_BASE, size);
     uint32_t v = read_word((struct lark *)m, a & ~3u) >> (a & 3) * 8;
     return size == 4 ? v : v & ((1u << size * 8) - 1);
 }
@@ -674,6 +698,10 @@ static void write_word(struct lark *l, uint32_t a, uint32_t v)
     case SYSCLK:
         R(l, a) = v;
         clocks(l);
+        return;
+    case RESET0: case CLKEN0:
+        R(l, a) = v;
+        larkusb_power(l->port, R(l, CLKEN0) & USB_CLOCK, (R(l, RESET0) & USB_RESETS) == USB_RESETS);
         return;
     case CACHE_XIP: case CACHE_PSRAM:       /* done at once */
     case EFUSE_CTL: case EFUSE_KEY:
@@ -713,7 +741,11 @@ static void write_word(struct lark *l, uint32_t a, uint32_t v)
 static void io_write(struct machine *m, uint32_t a, uint32_t v, unsigned size)
 {
     struct lark *l = (struct lark *)m;
-    if (size != 4) {                        /* byte registers: the USB block */
+    if (a - USB_BASE < LARKUSB_SIZE) {
+        larkusb_write(l->port, a - USB_BASE, v, size);
+        return;
+    }
+    if (size != 4) {
         uint32_t shift = (a & 3) * 8, mask = ((1u << size * 8) - 1) << shift;
         v = (read_word(l, a & ~3u) & ~mask) | (v << shift & mask);
     }
@@ -743,6 +775,12 @@ static void run_events(struct machine *m)
         case EV_TIMER: timer_expired(l); break;
         case EV_WATCHDOG: m->stop = reset_to(l, STOP_WATCHDOG); break;
         case EV_BOARD: l->tick(l); break;
+        case EV_USB: {
+            struct usb_port *p = larkusb_port(l->port);
+            if (p->turn)
+                schedule(l, EV_USB, p->turn(p->host, m->now));
+            break;
+        }
         }
     }
 }
@@ -770,6 +808,10 @@ static void reset(struct machine *m)
     l->i2c_queued = 0;
     l->dac_end = 0;
     panel_reset(m->panel);
+    larkusb_power(l->port, false, false);
+    larkusb_reset(l->port);
+    if (larkusb_port(l->port)->turn)
+        schedule(l, EV_USB, m->now + 1);
 
     /* As the boot chain leaves it */
     R(l, SYSCLK) = SYSCLK_BOOT;
@@ -802,6 +844,7 @@ static void free_machine(struct machine *m)
     free(m->ram2);
     free(l->nor);
     free(l->i2c);
+    free(l->port);
     free(l);
 }
 
@@ -844,6 +887,9 @@ struct lark *lark_new(const struct lark_board *board, uint8_t *flash,
     m->panel->te_period_ns = board->te_period_us * US;
     m->panel->te_high_ns = board->te_high_us * US;
     m->card = card;
+    l->port = larkusb_new(m, IRQ_USB, usb_wake);
+    m->usb = larkusb_port(l->port);
+    m->usb->owner = l;
     reset(m);
     return l;
 }
