@@ -37,3 +37,8 @@ Methods:
 - `pause()`, `resume()`, `stop()`.
 - `saveCard()`: a promise of what was written to the card since the last call:
   `[{ index, bytes }]`, 64 KiB pieces. Often empty.
+
+The module also exports `speedTest()`: how fast the CPU core runs in this
+browser, `{ arithmetic, filter, branches }` in millions of instructions a
+second, after about 6 s. The YP3 at 64 MHz needs about 56. Pause a running
+player first.

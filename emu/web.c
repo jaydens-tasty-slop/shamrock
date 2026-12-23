@@ -2,6 +2,7 @@
 /* What the web worker calls. One player per wasm instance. */
 #include <stdlib.h>
 #include <string.h>
+#include "bench.h"
 #include "panel.h"
 #include "session.h"
 
@@ -71,6 +72,12 @@ const uint16_t *EXPORT(frame)(void)
 unsigned EXPORT(width)(void) { return s.m->panel->width; }
 unsigned EXPORT(height)(void) { return s.m->panel->height; }
 unsigned EXPORT(brightness)(void) { return s.m->brightness; }
+
+/* The speed test: instructions run in all, in millions. */
+double EXPORT(speed_test)(unsigned which, unsigned millions)
+{
+    return bench_run(which, millions) / 1e6;
+}
 
 void EXPORT(key)(const char *name, int down) { s.m->key(s.m, name, down); }
 void EXPORT(touch)(int id, int x, int y, int down)

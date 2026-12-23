@@ -1,11 +1,52 @@
 # Shamrock
 
-An emulator that boots our real Rockbox firmware images, in the browser and
-headless. It models only what our own drivers use, worked out from those
-drivers and from measurements on the players. No stock firmware and no boot
-ROM: it starts the Rockbox image directly.
+An emulator for cheap MP3 players that boots real, unmodified Rockbox firmware
+images in the browser. You see the player's screen, press its keys and hear its
+sound. A headless program does the same for tests.
 
-- `docs/interface.md`: what the web page and the emulator say to each other.
-- `web/`: the page (plain HTML, CSS and JS).
+**Early test.** Only the YP3 runs so far.
 
-Licence: GPL-2.0-or-later, like Rockbox.
+Works, checked in Chromium on a PC:
+
+- A release package boots to the menu, with the card files it came with.
+- Keys, the screen and its brightness, sleep and power-off.
+- The files the player writes to its card.
+- Playing MP3 and FLAC files.
+
+Not tested yet: any iPhone, Safari or Firefox, and whether the sound is exactly
+the real player's.
+
+Not there: the radio, the microphone (it records silence), Bluetooth and USB.
+Speeds are roughly the player's, not exact, so don't use it to measure how fast
+the firmware is.
+
+It contains no manufacturer's firmware and no boot ROM. It starts the Rockbox
+image the way the boot loader would, and models only the hardware Rockbox's
+own open drivers use.
+
+## Building
+
+    make                    # build/shamrock, the headless program
+    make wasm               # web/emu/shamrock.wasm; uses podman and Emscripten
+    tools/fetch-release.sh d6e563558b-261222 yp3
+    python3 -m http.server -d web
+
+`build/shamrock` without arguments prints its commands.
+
+## Tests
+
+    test/cpu_vs_qemu.py             # the CPU against QEMU's, instruction by instruction
+    node test/card.mjs PACKAGE      # the card's saved changes
+    node test/boot.mjs yp3          # a real build in the page (Chromium)
+    node test/page.mjs              # the page itself
+
+`cpu_vs_qemu.py` needs `make build/cputest`, qemu-system-arm and arm-none-eabi-gcc.
+
+## Layout
+
+- `emu/`: the emulator, in C. `cpu.c`, `decode.c`: the processor. `sl6801.c`: the
+  YP3's chip. `yp3.c`: its board. `machine.h` is what lies between them.
+- `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
+- `docs/cpu-core.md`: why it has its own processor core.
+
+Licence: GPL-2.0-or-later, like Rockbox. See `LICENSE` and `THIRD-PARTY.md`.

@@ -596,7 +596,7 @@ void machine_reset(struct machine *m)
     m->brightness = 0;
     panel_reset(m->panel);
 
-    /* As the boot loader leaves it (hardware.md, sections 1 and 4) */
+    /* As the boot loader leaves it */
     R(s, PLL2) = 0xd0010801u;
     R(s, 0x40080030u) = 0x51;
     R(s, CLK_CPU) = 5;

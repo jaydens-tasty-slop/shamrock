@@ -59,3 +59,21 @@ export async function createEmulator({ player, file, card, onAudio, onStatus, on
     }),
   };
 }
+
+// How fast the CPU core runs here, in millions of instructions a second:
+// { arithmetic, filter, branches }. Takes about 6 s; stop or pause a running
+// player first, or both are slower.
+export function speedTest() {
+  const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
+  return new Promise((resolve, reject) => {
+    worker.onerror = e => reject(new Error(e.message || 'The emulator could not be loaded.'));
+    worker.onmessage = ({ data: m }) => {
+      if (m.type === 'error') reject(new Error(m.message));
+      if (m.type === 'speed') {
+        const [arithmetic, filter, branches] = m.results;
+        resolve({ arithmetic, filter, branches });
+      }
+    };
+    worker.postMessage({ type: 'speedTest' });
+  }).finally(() => worker.terminate());
+}

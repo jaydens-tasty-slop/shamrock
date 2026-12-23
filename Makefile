@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# make: the headless program, build/shamrock. make wasm: web/emu/shamrock.wasm,
+# make: the headless program, build/shamrock. make # the CPU core alone, for test/cpu_vs_qemu.py
+build/cputest: test/cputest.c build/cpu.o build/decode.o
+	$(CC) $(CFLAGS) $(DEFS) -o $@ $^
+
+wasm: web/emu/shamrock.wasm,
 # with emcc on the PATH or in a container (EMCC_RUN).
-CORE = session cpu decode machine panel sdcard sl6801 yp3 package fat32 \
+CORE = session cpu decode machine panel sdcard sl6801 yp3 package fat32 bench \
        xz/xz_crc32 xz/xz_crc64 xz/xz_dec_lzma2 xz/xz_dec_stream
 CFLAGS = -std=gnu11 -O2 -g -Wall -Wextra
 DEFS = -DXZ_USE_CRC64 -Iemu -Iemu/xz
@@ -21,6 +25,17 @@ web/emu/shamrock.wasm: $(CORE:%=emu/%.c) emu/web.c $(HEADERS)
 	    -sSTANDALONE_WASM --no-entry -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=64MB \
 	    -sMAXIMUM_MEMORY=512MB -o $@ $(CORE:%=emu/%.c) emu/web.c
 
+# the speed test's guest code
+CROSS = arm-none-eabi-
+bench-code: test/bench_code.c
+	@mkdir -p build
+	$(CROSS)gcc -mcpu=cortex-m4 -mthumb -O2 -nostdlib -ffreestanding -ffunction-sections \
+	    -T test/bench_code.ld -o build/bench_code.elf $<
+	$(CROSS)objcopy -O binary build/bench_code.elf build/bench_code.bin
+	(echo '/* Made from test/bench_code.c by make bench-code. */'; \
+	 echo 'static const uint8_t bench_code[] = {'; \
+	 od -An -v -tx1 build/bench_code.bin | sed 's/ \(..\)/0x\1,/g'; echo '};') > emu/bench_code.h
+
 clean:
 	rm -rf build
-.PHONY: wasm clean
+.PHONY: wasm bench-code clean

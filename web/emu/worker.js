@@ -26,15 +26,17 @@ function withText(s, use) {
 }
 function check(error) { if (error) throw new Error(text(error)); }
 
-async function start({ player, file, card, epoch }) {
-  status('Starting', 0);
-  const url = new URL('shamrock.wasm', import.meta.url);
+async function load() {
   const env = { env: { emscripten_notify_memory_growth() {} },
                 wasi_snapshot_preview1: new Proxy({}, { get: () => () => 52 }) };
-  const response = await fetch(url);
+  const response = await fetch(new URL('shamrock.wasm', import.meta.url));
   if (!response.ok) throw new Error('The emulator could not be loaded.');
-  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), env);
-  x = instance.exports;
+  return WebAssembly.instantiate(await response.arrayBuffer(), env);
+}
+
+async function start({ player, file, card, epoch }) {
+  status('Starting', 0);
+  x = (await load()).instance.exports;
   x._initialize?.();
 
   const PIECE = 1 << 18, p = x.shamrock_alloc(PIECE);
@@ -131,10 +133,28 @@ function restoreCard(changes) {
   x.shamrock_dealloc(p);
 }
 
+// A second to warm up (browsers compile hot code late), then a second measured.
+async function speedTest() {
+  const { instance } = await load();
+  const run = instance.exports.speed_test, results = [];
+  instance.exports._initialize?.();
+  for (let which = 0; which < 3; which++) {
+    let from = 0, begin = 0;
+    for (const ms of [1000, 1000]) {
+      from = run(which, 1);
+      begin = performance.now();
+      while (performance.now() - begin < ms) run(which, 1);
+    }
+    results.push((run(which, 0) - from) / (performance.now() - begin) * 1000);
+  }
+  postMessage({ type: 'speed', results });
+}
+
 onmessage = async ({ data: m }) => {
   try {
     switch (m.type) {
       case 'start': await start(m); break;
+      case 'speedTest': await speedTest(); break;
       case 'key': withText(m.name, p => x.key(p, m.down)); break;
       case 'touch': x.touch(m.id, m.x, m.y, m.down); break;
       case 'pause': running = false; break;
