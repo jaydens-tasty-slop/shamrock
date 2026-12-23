@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* GDB's remote protocol, the packets that GDB and VS Code use with a
  * Cortex-M4. Rockbox's threads are GDB's, by the thread table that GDB itself
- * finds in the ELF file (qSymbol). */
+ * finds in the ELF file (qSymbol), and its plugins and codecs are GDB's shared
+ * libraries: the server stops at the core's loaders to learn which one went
+ * where. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -18,6 +20,7 @@
 #include "cpu.h"
 #include "gdb.h"
 
+#define ARRAY(a) (sizeof(a) / sizeof(a)[0])
 #define PACKET   4096
 #define SLICE_NS 2000000                /* how long it can miss a Ctrl-C */
 #define SIGINT_  2
@@ -28,16 +31,31 @@
 enum { THREADS = 32, T_LR = 32, T_SP = 36, T_START = 40, T_STACK = 44, T_NAME = 48,
        T_ID = 92, T_STATE = 146, T_STACK_SIZE = 148, STATES = 6 };
 
+/* What the server wants to know from the ELF file, in the order it asks. */
+enum { S_THREADS, S_LC_OPEN, S_CODEC_LOAD, S_CODEC_HEADER, SYMBOLS };
+static const char *const symbols[SYMBOLS] = {
+    "__threads", "lc_open", "codec_load_file", "c_hdr"
+};
+enum { NAME = 48, LOAD_ADDR = 8 /* in struct lc_header */ };
+
 struct gdb {
     struct session *s;
     const char *(*monitor)(char *line);
     int listener, client;               /* -1: none */
-    bool stopped, no_ack;
+    bool stopped, no_ack, step;
+    bool new_library;                   /* that is why it stopped */
     char in[PACKET + 8];
     unsigned in_n;
     char out[2 * PACKET + 8];
     unsigned out_n;
-    uint32_t thread_table;              /* 0: not known */
+    uint32_t symbol[SYMBOLS];           /* their addresses; 0: not known */
+    struct {
+        uint32_t back;                  /* where the loader returns to; 0: none */
+        bool codec;
+        char name[NAME];
+    } loading[4];
+    struct { uint32_t at; char name[NAME]; } library[4];
+    uint32_t user_break[4];             /* GDB's own at the server's places */
     unsigned selected;                  /* the thread g and G are for */
 };
 
@@ -45,6 +63,7 @@ struct gdb {
 static const char target_xml[] =
     "<?xml version=\"1.0\"?><!DOCTYPE target SYSTEM \"gdb-target.dtd\"><target>"
     "<architecture>armv7e-m</architecture>"
+    "<osabi>none</osabi>"       /* a GDB for Linux takes it for Linux otherwise */
     "<feature name=\"org.gnu.gdb.arm.m-profile\">"
     "<reg name=\"r0\" bitsize=\"32\"/><reg name=\"r1\" bitsize=\"32\"/>"
     "<reg name=\"r2\" bitsize=\"32\"/><reg name=\"r3\" bitsize=\"32\"/>"
@@ -146,9 +165,9 @@ static uint32_t word(struct gdb *g, uint32_t addr)
 /* The thread's entry in RAM; 0: none, or the kernel hasn't begun. */
 static uint32_t thread_at(struct gdb *g, unsigned thread)
 {
-    if (!g->thread_table || !thread || thread > THREADS)
+    if (!g->symbol[S_THREADS] || !thread || thread > THREADS)
         return 0;
-    uint32_t at = word(g, g->thread_table + (thread - 1) * 4);
+    uint32_t at = word(g, g->symbol[S_THREADS] + (thread - 1) * 4);
     uint8_t *state = guest_ptr(g->s->m, at + T_STATE, 1);
     return at && state && *state && *state < STATES &&
            (word(g, at + T_ID) & 255) == thread - 1 ? at : 0;
@@ -240,6 +259,102 @@ static void say_threads(struct gdb *g)
     say(g, "</threads>");
 }
 
+/* ---- plugins and codecs ---- */
+/* Where the server itself stops the player. */
+static bool server_break(struct gdb *g, uint32_t at)
+{
+    if (!at)
+        return false;
+    for (unsigned i = 0; i < ARRAY(g->loading); i++)
+        if (g->loading[i].back == at)
+            return true;
+    return at == g->symbol[S_LC_OPEN] || at == g->symbol[S_CODEC_LOAD];
+}
+
+static uint32_t *user_break(struct gdb *g, uint32_t at)
+{
+    for (unsigned i = 0; i < ARRAY(g->user_break); i++)
+        if (g->user_break[i] == at)
+            return &g->user_break[i];
+    return NULL;
+}
+
+/* A loader begins: lc_open(path, ...) or codec_load_file(name, ...). Its
+ * file.rock is the build's file.elf. */
+static void load_begins(struct gdb *g, bool codec)
+{
+    struct cpu *c = g->s->cpu;
+    uint32_t at = cpu_get(c, 0), back = cpu_get(c, REG_LR) & ~1u;
+    unsigned i = 0, n = 0;
+    char path[260];
+    while (i < ARRAY(g->loading) && g->loading[i].back && g->loading[i].back != back)
+        i++;
+    if (i == ARRAY(g->loading))
+        return;
+    while (n < sizeof path - 1 && cpu_read(c, at + n, (uint8_t *)&path[n], 1) && path[n])
+        n++;
+    path[n] = 0;
+    char *name = strrchr(path, '/'), *dot = strrchr(path, '.');
+    name = name ? name + 1 : path;
+    if (dot > name)
+        *dot = 0;
+    for (char *p = name; *p; p++)
+        if (*p < ' ' || strchr("<>&\"", *p))
+            return;
+    snprintf(g->loading[i].name, NAME, "%s%.36s.elf", codec ? "xip/" : "", name);
+    g->loading[i].codec = codec;
+    if (!g->loading[i].back)
+        cpu_break(c, back, true);
+    g->loading[i].back = back;
+}
+
+/* The loader is back; true: GDB's list has changed. A codec that
+ * codec_load_file() found in flash has its header there, not where its RAM
+ * begins; one from a file came by lc_open(). */
+static bool load_ended(struct gdb *g, uint32_t back)
+{
+    struct cpu *c = g->s->cpu;
+    uint32_t header = cpu_get(c, 0), at;
+    unsigned i = 0;
+    while (g->loading[i].back != back)
+        i++;
+    g->loading[i].back = 0;
+    if (!user_break(g, back))
+        cpu_break(c, back, false);
+    if (g->loading[i].codec)
+        header = header ? 0 : word(g, g->symbol[S_CODEC_HEADER]);
+    if (!header || !(at = word(g, header + LOAD_ADDR)) ||
+        (g->loading[i].codec && at == header))
+        return false;
+    unsigned n = 0;
+    while (n < ARRAY(g->library) - 1 && g->library[n].at && g->library[n].at != at)
+        n++;
+    if (g->library[n].at == at && !strcmp(g->library[n].name, g->loading[i].name))
+        return false;
+    g->library[n].at = at;
+    strcpy(g->library[n].name, g->loading[i].name);
+    return true;
+}
+
+/* At one of the server's places, before its instruction runs. */
+static bool at_server_break(struct gdb *g, uint32_t pc)
+{
+    if (pc == g->symbol[S_LC_OPEN] || pc == g->symbol[S_CODEC_LOAD]) {
+        load_begins(g, pc == g->symbol[S_CODEC_LOAD]);
+        return false;
+    }
+    return load_ended(g, pc);
+}
+
+static void say_libraries(struct gdb *g)
+{
+    say(g, "<library-list>");
+    for (unsigned i = 0; i < ARRAY(g->library) && g->library[i].at; i++)
+        say(g, "<library name=\"%s\"><segment address=\"0x%x\"/></library>",
+            g->library[i].name, g->library[i].at);
+    say(g, "</library-list>");
+}
+
 /* ---- what the player did ---- */
 static void say_stop(struct gdb *g)
 {
@@ -248,15 +363,19 @@ static void say_stop(struct gdb *g)
 
     g->selected = running(g);
     say(g, "T%02x", halt == HALT_FAULT || g->s->m->stop == STOP_FAULT ? SIGSEGV_ :
-        halt == HALT_NONE ? SIGINT_ : SIGTRAP_);
+        halt == HALT_NONE && !g->new_library ? SIGINT_ : SIGTRAP_);
     if (halt == HALT_WATCH)
         say(g, "%s:%x;", !hit.read ? "watch" : hit.write ? "awatch" : "rwatch", hit.addr);
+    if (g->new_library)
+        say(g, "library:;");
+    g->new_library = false;
     say(g, "thread:%x;", g->selected);
 }
 
 static void halted(struct gdb *g)
 {
     g->stopped = true;
+    g->step = false;
     say_stop(g);
     answer(g);
 }
@@ -275,34 +394,56 @@ static void part_of(struct gdb *g, const char *text, size_t n, const char *range
     say(g, "%c%.*s", from + want < n ? 'm' : 'l', (int)want, text + from);
 }
 
+/* As part_of(), of what was said. */
+static void part_of_said(struct gdb *g, const char *range)
+{
+    char text[THREADS * 64 + 32];
+    size_t n = g->out_n < sizeof text ? g->out_n : sizeof text;
+    memcpy(text, g->out, n);
+    g->out_n = 0;
+    part_of(g, text, n, range);
+}
+
+static void know(struct gdb *g, unsigned symbol, uint32_t value)
+{
+    bool code = symbol == S_LC_OPEN || symbol == S_CODEC_LOAD;
+    if (code)
+        value &= ~1u;
+    if (code && g->symbol[symbol])
+        cpu_break(g->s->cpu, g->symbol[symbol], false);
+    g->symbol[symbol] = value;
+    if (code && value)
+        cpu_break(g->s->cpu, value, true);
+}
+
 static void query(struct gdb *g, char *p)
 {
     char *colon;
     if (!strncmp(p, "qSupported", 10)) {
         say(g, "PacketSize=%x;QStartNoAckMode+;qXfer:features:read+;"
-            "qXfer:threads:read+;vContSupported+", PACKET);
+            "qXfer:threads:read+;qXfer:libraries:read+;vContSupported+", PACKET);
     } else if (!strncmp(p, "qXfer:features:read:target.xml:", 31)) {
         part_of(g, target_xml, sizeof target_xml - 1, p + 31);
     } else if (!strncmp(p, "qXfer:threads:read::", 20)) {
-        char text[THREADS * 64 + 32];
         say_threads(g);
-        size_t n = g->out_n;
-        memcpy(text, g->out, n);
-        g->out_n = 0;
-        part_of(g, text, n, p + 20);
+        part_of_said(g, p + 20);
+    } else if (!strncmp(p, "qXfer:libraries:read::", 22)) {
+        say_libraries(g);
+        part_of_said(g, p + 22);
     } else if (!strncmp(p, "qSymbol:", 8)) {
-        /* "qSymbol::": it has some; then "qSymbol:VALUE:NAME" */
-        colon = strchr(p + 8, ':');
+        /* "qSymbol::": it has some; then "qSymbol:VALUE:NAME" for each */
+        unsigned i = 0;
         char name[32] = "";
-        if (colon)
+        if ((colon = strchr(p + 8, ':')))
             from_hex(colon + 1, (uint8_t *)name, sizeof name - 1);
-        uint32_t value = strtoul(p + 8, NULL, 16);
-        if (*name) {
-            g->thread_table = value;
-            say(g, "OK");
-        } else {
+        while (*name && i < SYMBOLS && strcmp(name, symbols[i++])) {}
+        if (*name)
+            know(g, i - 1, strtoul(p + 8, NULL, 16));
+        if (i < SYMBOLS) {
             say(g, "qSymbol:");
-            say_hex(g, "__threads", 9);
+            say_hex(g, symbols[i], strlen(symbols[i]));
+        } else {
+            say(g, "OK");
         }
     } else if (!strncmp(p, "qRcmd,", 6)) {
         char line[128];
@@ -329,8 +470,20 @@ static void breakpoint(struct gdb *g, const char *p, bool on)
     unsigned type, addr, size;
     if (sscanf(p, "%x,%x,%x", &type, &addr, &size) != 3 || type > 4)
         return;                         /* an empty answer: not known */
-    bool ok = type < 2 ? cpu_break(c, addr, on)
-                       : cpu_watch(c, (struct cpu_watch){ addr, size, type != 2, type != 3 }, on);
+    addr &= type < 2 ? ~1u : ~0u;
+    uint32_t *user = type < 2 && addr ? user_break(g, addr) : NULL;
+    bool ours = type < 2 && server_break(g, addr), ok = true;
+    if (user && !on)
+        *user = 0;
+    if (ours && on && !user) {
+        user = user_break(g, 0);
+        ok = user;
+        if (ok)
+            *user = addr;
+    } else if (!ours) {
+        ok = type < 2 ? cpu_break(c, addr, on)
+                      : cpu_watch(c, (struct cpu_watch){ addr, size, type != 2, type != 3 }, on);
+    }
     say(g, ok ? "OK" : "E0e");
 }
 
@@ -363,8 +516,7 @@ static void memory(struct gdb *g, char *p, unsigned n)
 static void resume(struct gdb *g, bool step)
 {
     g->stopped = false;
-    if (step)
-        cpu_step(g->s->cpu);
+    g->step = step;
 }
 
 static void packet(struct gdb *g, char *p, unsigned n)
@@ -486,6 +638,12 @@ void gdb_poll(struct gdb *g)
         g->no_ack = false;
         g->stopped = true;              /* GDB expects that of a target it connects to */
         cpu_debug(g->s->cpu, true);
+        g->step = false;
+        for (unsigned i = S_LC_OPEN; i < SYMBOLS; i++)
+            g->symbol[i] = 0;
+        memset(g->loading, 0, sizeof g->loading);
+        memset(g->library, 0, sizeof g->library);
+        memset(g->user_break, 0, sizeof g->user_break);
         g->selected = running(g);
         return;
     }
@@ -526,8 +684,22 @@ void gdb_run(struct gdb *g, uint64_t until)
     while (s->m->now < until && !s->m->stop) {
         obey(g);
         uint64_t slice = s->m->now + SLICE_NS;
+        uint32_t pc = g->client >= 0 ? cpu_get(s->cpu, REG_PC) : 0;
+        bool ours = server_break(g, pc);
+        if (ours && at_server_break(g, pc)) {
+            g->new_library = true;
+            halted(g);
+            continue;
+        }
+        if (ours || g->step)
+            cpu_step(s->cpu);
         session_run(s, slice < until ? slice : until);
-        if (g->client >= 0 && cpu_halted(s->cpu, NULL))
+        if (g->client < 0)
+            continue;
+        enum cpu_halt halt = cpu_halted(s->cpu, NULL);
+        pc = cpu_get(s->cpu, REG_PC);
+        if (halt && !(halt == HALT_STEP && !g->step) &&
+            !(halt == HALT_BREAK && server_break(g, pc) && !user_break(g, pc)))
             halted(g);
     }
     if (s->m->stop == STOP_FAULT && g->client >= 0) {
@@ -557,7 +729,7 @@ struct gdb *gdb_open(struct session *s, unsigned port, uint32_t threads,
     struct gdb *g = calloc(1, sizeof *g);
     g->s = s;
     g->monitor = monitor;
-    g->thread_table = threads;
+    g->symbol[S_THREADS] = threads;
     g->listener = f;
     g->client = -1;
     return g;
