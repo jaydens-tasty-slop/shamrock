@@ -7,7 +7,11 @@
 <meta name="theme-color" content="#0e1512">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="An emulator that runs Rockbox builds for cheap MP3 players.">
+<meta name="apple-mobile-web-app-title" content="Shamrock">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -34,6 +38,17 @@
   <fieldset id="players"><legend>Player</legend></fieldset>
   <h2>Releases</h2><ul id="list-release"></ul>
   <h2>Dev builds</h2><p class="warn">Emulator only, don't flash these.</p><ul id="list-dev"></ul>
+  <section id="keeping" aria-labelledby="keep-title">
+    <h2 id="keep-title">Without a connection</h2>
+    <p id="install-first" class="warn" hidden>On an iPhone, first add this page to the Home Screen: Share, then Add to Home Screen. Open it from there and keep the builds there: it doesn't share what Safari keeps.</p>
+    <label class="switch"><input type="checkbox" id="keep-full"> With everything, not the quick copy</label>
+    <button type="button" id="keep-one" class="wide-button"></button>
+    <button type="button" id="keep-all" class="wide-button"></button>
+    <div id="keep-progress" hidden><p id="keep-what"></p><progress id="keep-bar" max="1"></progress><button type="button" id="keep-stop" class="wide-button">Stop</button></div>
+    <p id="keep-note" class="warn" role="status" hidden></p>
+    <ul id="kept"></ul>
+    <p id="keep-room" class="fine"></p>
+  </section>
   <h2>Your own</h2>
   <label class="file">Open a file<input id="file" type="file"></label>
   <p class="fine">It stays on this device.</p>

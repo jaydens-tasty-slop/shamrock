@@ -41,7 +41,7 @@ class Player:
     def item(self, n: int) -> list[str]:
         """The shortcut N chosen, from the list with the first one selected"""
         if self.touch:
-            return tap(120, 75 + 53 * n)
+            return tap(120, 82 + 53 * n)
         ms = 120 if self.name == "m7" else 80
         return press("down", ms=ms) * n + press("select", ms=ms)
 
@@ -113,7 +113,8 @@ def main() -> None:
         names = sorted(m.name.removeprefix("card/") for m in t if m.isfile() and a.only in m.name)
     rocks = [n for n in names if n.startswith(".rockbox/rocks/") and n.endswith(".rock")
              and "/viewers/" not in n]
-    themes = [n for n in names if n.startswith(".rockbox/themes/") and n.endswith(".cfg")]
+    themes = sorted((n for n in names if n.startswith(".rockbox/themes/") and n.endswith(".cfg")),
+                    key=str.lower)      # as Rockbox lists them
     song = a.out / "song.mp3"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:duration=120",
                     "-metadata", "title=A song", "-metadata", "artist=Somebody", song], check=True)
@@ -137,7 +138,7 @@ def main() -> None:
         song_too = player.item(0) if player.touch else [*press("up", ms=120), *player.item(0)]
         (before, *after), state = player.run(
             name, [("file", "/song.mp3"), ("file", "/" + cfg)],
-            [*player.item(1), "run 5000", "fb", *song_too, "run 6000", "fb"], {"song.mp3": song})
+            [*player.item(1), "run 12000", "fb", *song_too, "run 6000", "fb"], {"song.mp3": song})
         if state != "running":
             failed.append(f"{name}: the player is {state}")
         elif name not in PLAIN and differ(before, after[0]) < SAME:
@@ -148,7 +149,7 @@ def main() -> None:
         sheets(a.out, "plugins", list(pool.map(plugin, rocks)))
         sheets(a.out, "themes", list(pool.map(theme, themes)))
     if themes and not player.touch:             # one after the other, from Rockbox's own list
-        step = [*player.item(0), "run 4000", "fb", *press("down", ms=120)]
+        step = [*player.item(0), "run 12000", "fb", *press("down", ms=120)]
         (_, *after), state = player.run("list", [("browse", "/.rockbox/themes/")],
                                         [*player.item(0), "run 1000", *step * len(themes)])
         sheets(a.out, "list", [(Path(t).stem, [im]) for t, im in zip(themes, after, strict=True)])

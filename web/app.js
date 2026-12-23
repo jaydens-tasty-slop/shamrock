@@ -1,5 +1,7 @@
 import { PLAYERS } from './players.js';
-import { isolate } from './isolate.js';
+import { goOffline } from './offline.js';
+import { take, shelf } from './shelf.js';
+import { setUpKeeping, showKeeping, withKept } from './keep.js';
 import { openSpeedTest } from './speed-test.js';
 import { CardKeeper, cardName, loadCard } from './card.js';
 
@@ -320,33 +322,6 @@ function overlay(title, sub = '', { error = false, progress = null } = {}) {
 
 const MB = bytes => (bytes / 1e6).toFixed(1);
 
-// The last build is kept, so opening the page again doesn't download it again.
-async function download({ url, size }, onProgress) {
-  const address = new URL(url, LIST), name = url.split('/').pop();
-  const kept = await self.caches?.open('builds').catch(() => null);
-  const entry = `${address}?size=${size}`;
-  const have = await kept?.match(entry);
-  if (have) return { name, bytes: new Uint8Array(await have.arrayBuffer()) };
-
-  const res = await fetch(address);
-  if (!res.ok) throw new Error(`Couldn't download the build (${res.status}).`);
-  const reader = res.body.getReader(), parts = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value); got += value.length;
-    onProgress(got);
-  }
-  if (got !== size) throw new Error("The download was cut short.");
-  const all = new Blob(parts);
-  if (kept) {
-    for (const old of await kept.keys()) await kept.delete(old);
-    await kept.put(entry, new Response(all)).catch(() => {});   // no room: download it next time
-  }
-  return { name, bytes: new Uint8Array(await all.arrayBuffer()) };
-}
-
 // What to download: the small package, or everything if that was asked for.
 const packageOf = ({ build, playerId, full }) => {
   const f = build.files[playerId];
@@ -365,8 +340,8 @@ async function start() {
     overlay('Loading', '', { progress: 0 });
     note('');
     const from = job.build && packageOf(job);
-    const file = job.file || await download(from, got => live() &&
-      overlay('Loading', `Downloading, ${MB(got)} of ${MB(from.size)} MB`, { progress: got / from.size }));
+    const file = job.file || await take({ ...job, file: from, address: new URL(from.url, LIST),
+      onProgress: got => live() && overlay('Loading', `Downloading, ${MB(got)} of ${MB(from.size)} MB`, { progress: got / from.size }) });
     if (!live()) return;
     await letGo;                // the last player's card is still being saved
     const name = await cardName(job.playerId, file.bytes);
@@ -434,6 +409,9 @@ function ready() {
 
 // ---- Picking a build -------------------------------------------------------
 
+// The build of the last visit, for a start from the Home Screen
+const LAST = 'shamrock-last';
+
 const linkTo = (build, playerId, full) => {
   const q = new URLSearchParams({ build: build.id, player: playerId });
   if (full) q.set('full', '');
@@ -449,6 +427,7 @@ function choose(next, { push = true } = {}) {
   node?.port.postMessage({ flush: true });
   const p = PLAYERS[next.playerId], b = next.build;
   if (b && push) history.replaceState(null, '', linkTo(b, next.playerId, next.full));
+  if (b && push) try { localStorage.setItem(LAST, linkTo(b, next.playerId, next.full)); } catch { /* for this visit */ }
   if (next.file && push) history.replaceState(null, '', location.pathname + (params.has('fake') ? '?fake' : ''));
   $('build-name').textContent = p.title;
   $('build-sub').textContent = b ? `${b.date} · ${b.title}` : next.file ? next.file.name : 'Pick a build';
@@ -468,6 +447,7 @@ function choose(next, { push = true } = {}) {
   fitScreen();
   b || next.file ? ready() : overlay('Pick a build', `None listed for the ${p.title} yet`);
   renderPicker();
+  showKeeping();
 }
 
 // A dev build's place in the source
@@ -521,7 +501,7 @@ function renderPicker() {
   }
 }
 
-$('open-picker').addEventListener('click', () => { setPaused(true); askReset(false); $('picker').showModal(); });
+$('open-picker').addEventListener('click', () => { setPaused(true); askReset(false); showKeeping(); $('picker').showModal(); });
 
 // Asks once more on the button itself: resetting can't be undone.
 let resetAsked = false;
@@ -562,19 +542,32 @@ addEventListener('resize', () => current && fitScreen());
 
 // ---- Go --------------------------------------------------------------------
 
-await isolate();
+await goOffline();
+self.caches?.delete('builds').catch(() => {});         // where builds were before shelf.js
 let listError = '';
 try {
   const res = await fetch(LIST, { cache: 'no-cache' });
   if (!res.ok) throw new Error(res.status);
   builds = (await res.json()).builds;
-} catch (e) { listError = "Couldn't load the list of builds. You can still open a file."; console.error(e); }
+} catch (e) { listError = "Couldn't load the list of builds. You can still open a file."; console.warn(e); }
+const kept = (await shelf()).filter(e => e.keep && e.whole);
+builds = withKept(builds, kept);
+if (builds.length) listError = '';
+setUpKeeping({ list: LIST, builds: () => builds, current: () => current,
+  play: (build, playerId, full) => { choose({ playerId, build, full }); $('picker').close(); } });
+
+// A start without an address of its own goes on with the last build.
+let last = '';
+try { last = localStorage.getItem(LAST) ?? ''; } catch { /* the first one, then */ }
+if (!params.has('build') && !params.has('player') && last)
+  for (const [k, v] of new URLSearchParams(last)) if (['build', 'player', 'full'].includes(k)) params.set(k, v);
+const fromLast = !new URLSearchParams(location.search).has('build');
 
 const wanted = builds.find(b => b.id === params.get('build'));
 let playerId = params.get('player');
 if (!Object.hasOwn(PLAYERS, playerId ?? '')) playerId = wanted ? Object.keys(wanted.files)[0] : 'yp3';
 const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : builds.find(b => b.kind === 'release' && b.files[playerId]) ?? builds.find(b => b.files[playerId]);
-const missing = params.get('build') && !wanted;
+const missing = params.get('build') && !wanted && !fromLast;
 choose({ playerId, build: missing ? undefined : build, full: params.has('full') }, { push: false });
 if (listError) overlay('No list of builds', listError, { error: true });
 else if (missing) overlay('That build is gone', 'Only the newest dev builds are kept. Tap to pick another.', { error: true });

@@ -1,26 +1,12 @@
 // Headless Chromium and a web server for the page's tests. No packages needed.
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:http';
-import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { startServer } from './server.mjs';
 
 const WEB = path.resolve(import.meta.dirname, '../web'), OUT = process.argv[2] || '', PART = process.argv[3] || '';
-// serve: files that stand in for the ones in web/, by path ('/builds.json').
-export const browser = { failed: 0, pageLoads: 0, serve: {}, requests: [], sent: 0, bar: 12 };
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
-const srv = createServer(async (q, r) => {
-  const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
-  browser.requests.push(p);
-  if (p === '/sub/') browser.pageLoads++;
-  try {
-    const name = p.replace(/^\/sub/, '').replace(/\/$/, '/index.html'), f = path.join(WEB, name);
-    const body = browser.serve[name] ?? await readFile(f);
-    browser.sent += body.length;
-    r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }).end(body);
-  } catch { r.writeHead(404).end(); }
-}).listen(0, '127.0.0.1');
-await new Promise(r => srv.on('listening', r));
-const BASE = `http://127.0.0.1:${srv.address().port}/sub/`;     // under a folder, as a Pages project site could be
+export const browser = Object.assign(await startServer(), { failed: 0, bar: 12 });
+const BASE = browser.base;
 await mkdir(path.join(WEB, '../build'), { recursive: true });
 const prof = await mkdtemp(path.join(WEB, '../build/chromium-'));     // up to 200 MB: not in /tmp
 const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${prof}`, 'about:blank']);
@@ -71,7 +57,7 @@ async function boot(ms = 4000) {
 }
 
 export async function finish() {
-  chrome.kill(); srv.close(); srv.closeAllConnections();
+  chrome.kill(); browser.stop(); browser.http.closeAllConnections();
   await new Promise(r => chrome.on('exit', r));
   await rm(prof, { recursive: true, force: true, maxRetries: 5 });
   console.log(`${PART}: ` + (browser.failed ? `${browser.failed} failed` : 'all passed'));

@@ -4,11 +4,11 @@
 const FORMAT = 1;               // raise it when the emulator lays cards out differently
 const SAVE_EVERY = 3000;
 
-const done = request => new Promise((ok, no) => {
+export const done = request => new Promise((ok, no) => {
   request.onsuccess = () => ok(request.result);
   request.onerror = () => no(request.error);
 });
-const finished = transaction => new Promise((ok, no) => {
+export const finished = transaction => new Promise((ok, no) => {
   transaction.oncomplete = () => ok();
   transaction.onabort = transaction.onerror = () => no(transaction.error);
 });

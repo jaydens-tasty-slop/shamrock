@@ -1,0 +1,46 @@
+// The page's web server for the tests, which can also fail.
+import { createServer } from 'node:http';
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..'), WEB = path.join(ROOT, 'web');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+// serve: files that stand in for the ones in web/, by path ('/builds.json').
+// down: no connection. cut: { path: bytes }, where the next answer for it breaks off.
+export async function startServer() {
+  const server = { serve: {}, down: false, cut: {}, requests: [], ranges: [], sent: 0, pageLoads: 0 };
+  const http = createServer(async (q, r) => {
+    if (server.down) { q.socket.destroy(); return; }
+    const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+    server.requests.push(p);
+    if (p === '/sub/') server.pageLoads++;
+    try {
+      const name = p.replace(/^\/sub/, '').replace(/\/$/, '/index.html');
+      const all = Buffer.from(server.serve[name] ?? await readFile(path.join(WEB, name)));
+      const range = /^bytes=(\d+)-$/.exec(q.headers.range ?? ''), from = range ? +range[1] : 0;
+      if (range) server.ranges.push(from);
+      const body = all.subarray(from), headers = { 'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Content-Length': body.length };
+      if (range) headers['Content-Range'] = `bytes ${from}-${all.length - 1}/${all.length}`;
+      r.writeHead(range ? 206 : 200, headers);
+      const cut = server.cut[name];
+      if (cut !== undefined) {
+        delete server.cut[name];
+        server.sent += cut;
+        r.write(body.subarray(0, cut), () => setTimeout(() => q.socket.destroy(), 100));
+        return;
+      }
+      server.sent += body.length;
+      r.end(body);
+    } catch { r.writeHead(404).end(); }
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => http.on('listening', r));
+  server.http = http;
+  server.base = `http://127.0.0.1:${http.address().port}/sub/`;     // under a folder, as a Pages project site could be
+  server.stop = () => http.close();
+  return server;
+}
+
+// web/version.js as it is published: the page starts without a connection.
+export const version = () => spawnSync('python3', [path.join(ROOT, 'tools/version.py'), '--print'], { encoding: 'utf8' }).stdout;

@@ -1,0 +1,75 @@
+// The page in WebKit, Safari's engine, at iPhone 12 size: keep a build, cut the
+// connection, start it. Needs playwright with its WebKit:
+//   PLAYWRIGHT=/path/node_modules/playwright test/webkit.mjs PLAYER PACKAGE... [screenshot folder]
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { startServer, version } from './server.mjs';
+
+const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
+const args = process.argv.slice(2), OUT = args.length % 2 ? args.pop() : '';
+const server = await startServer(), files = {};
+for (let i = 0; i < args.length; i += 2) {
+  const body = await readFile(args[i + 1]), url = path.basename(args[i + 1]);
+  server.serve['/' + url] = body;
+  files[args[i]] = { url, size: body.length, sha256: createHash('sha256').update(body).digest('hex') };
+}
+server.serve['/builds.json'] = JSON.stringify({ builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-23', kind: 'release', source: 'https://example.com/', files }] });
+server.serve['/version.js'] = version();
+
+let failed = 0;
+const check = (what, ok, got = '') => { if (!ok) failed++; console.log(`webkit: ${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ' ' + JSON.stringify(got)}`); };
+const profile = await mkdtemp(path.join(import.meta.dirname, '../build/webkit-'));
+const options = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true };
+let context, page;
+const open = async q => {
+  context = await webkit.launchPersistentContext(profile, options);
+  page = await context.newPage();
+  page.on('pageerror', e => check('no errors', false, e.message));
+  await page.goto(server.base + q);
+  await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('build-sub').textContent.includes('Rockbox'), null, { timeout: 20000 });
+};
+const shot = name => OUT && page.screenshot({ path: path.join(OUT, `webkit-${name}.png`) });
+const text = id => page.evaluate(i => document.getElementById(i).textContent, id);
+// One of these: how much memory the browser's processes use, in MB
+const memory = async () => {
+  const { execFileSync } = await import('node:child_process');
+  return execFileSync('ps', ['-eo', 'rss=,args=']).toString().split('\n').filter(l => l.includes('WebKitWebProcess') || l.includes('WPEWebProcess'))
+    .reduce((m, l) => Math.max(m, parseInt(l) / 1000), 0);
+};
+
+const players = Object.keys(files);
+try {
+  await open('?player=' + players[0]);
+  await page.click('#open-picker'); await page.waitForTimeout(500);
+  await page.evaluate(() => document.getElementById('keeping').scrollIntoView()); await shot('keeping');
+  const cut = '/' + files[players[0]].url;
+  server.cut[cut] = 5e6;
+  await page.click(players.length > 1 ? '#keep-all' : '#keep-one');
+  let most = 0;
+  const watch = setInterval(async () => { most = Math.max(most, await memory()); }, 300);
+  await page.waitForFunction(n => document.querySelectorAll('#kept .play').length === n && document.getElementById('keep-progress').hidden, players.length, { timeout: 120000 });
+  clearInterval(watch);
+  check(`${players.length} kept, after a break at 5 MB (resumed at ${server.ranges})`, server.ranges.length === 1 && server.ranges[0] >= 4e6, server.ranges);
+  console.log(`webkit: at most ${most.toFixed(0)} MB in one process; ${await text('keep-room')}`);
+  await page.waitForTimeout(300); await shot('kept');
+  await context.close();
+
+  server.down = true;
+  for (const p of players) {
+    await open('?player=' + p);
+    await page.click('#start');
+    await page.waitForFunction(() => document.getElementById('start').hidden || document.getElementById('start').classList.contains('error'), null, { timeout: 60000 });
+    await page.waitForTimeout(9000);
+    const colors = await page.evaluate(() => { const c = document.getElementById('screen'); return new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size; });
+    check(`${p} boots without a connection: ${(await text('speed')).replace('\n', ', ')}`, await page.evaluate(() => document.getElementById('start').hidden) && colors > 1, [colors, await text('start-sub')]);
+    await shot('offline-' + p);
+    await context.close();
+  }
+} catch (e) { failed++; console.log('webkit: FAIL', e.message); await shot('failed')?.catch?.(() => {}); }
+await context?.close().catch(() => {});
+await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+server.stop(); server.http.closeAllConnections();
+console.log(failed ? `webkit: ${failed} failed` : 'webkit: all passed');
+process.exit(failed ? 1 : 0);

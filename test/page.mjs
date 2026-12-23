@@ -2,10 +2,13 @@
 // emulator: node test/page.mjs [screenshot folder]. No packages needed.
 // The parts run at the same time, each in its own browser.
 import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { version } from './server.mjs';
 
 const OUT = process.argv[2] || '', PART = process.argv[3];
 if (!PART) {
-  const codes = await Promise.all(['layout', 'input', 'touch', 'picker', 'wide', 'speed'].map(p => new Promise(done =>
+  const codes = await Promise.all(['layout', 'input', 'touch', 'picker', 'wide', 'speed', 'keep', 'offline'].map(p => new Promise(done =>
     spawn(process.execPath, [import.meta.filename, OUT, p], { stdio: 'inherit' }).on('exit', done))));
   process.exit(codes.some(c => c) ? 1 : 0);
 }
@@ -108,6 +111,96 @@ try {
   check('the speed test is in the picker while a build runs', await js(`document.getElementById('speed-dialog').open && !document.getElementById('picker').open && document.getElementById('start-title').textContent === 'Paused'`));
   const names = await js(`(async()=>{const m=await import('./speed-test.js');return m.browserName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1')})()`);
   check('an iPhone is named', names === 'Safari 26.1, iOS 18.6', names);
+  }
+  // Builds are random bytes here; the fake emulator starts with anything.
+  const builds = (names, list) => {
+    for (const [n, size] of Object.entries(names)) browser.serve[`${list}/${n}.bin`] = randomBytes(size);
+    const file = n => ({ url: n + '.bin', size: browser.serve[`${list}/${n}.bin`].length, sha256: createHash('sha256').update(browser.serve[`${list}/${n}.bin`]).digest('hex') });
+    return { id: 'b1', title: 'Rockbox dev', date: '2026-12-23', kind: 'dev', source: 'https://example.com/', branch: 'master', commit: '0123456789ab',
+      files: { yp3: { ...file('yp3'), full: file('yp3-full') }, yp4: { ...file('yp4'), full: file('yp4-full') } } };
+  };
+  const text = id => js(`document.getElementById('${id}').textContent`);
+  const kept = () => js(`[...document.querySelectorAll('#kept li')].map(l=>l.innerText.replace(/\\s+/g,' ').trim())`);
+  const idle = () => until(`document.getElementById('keep-progress').hidden && !document.getElementById('keep-one').textContent.includes('undefined')`, 'the end of keeping');
+  if (PART === 'keep') {
+    const one = builds({ yp3: 3.5e6, 'yp3-full': 5e6, yp4: 2.2e6, 'yp4-full': 2.5e6 }, '/fake');
+    const list = b => { browser.serve['/fake/builds.json'] = JSON.stringify({ builds: b }); };
+    list([one]);
+    await go('?fake&player=yp3'); await tap('#open-picker'); await sleep(300);
+    check('it says what there is to keep', (await text('keep-one')).includes('YP3 build (3.5 MB)') && (await text('keep-all')).includes('all 2 players (5.7 MB)'), [await text('keep-one'), await text('keep-all')]);
+    check('no iPhone advice elsewhere', await js(`document.getElementById('install-first').hidden`));
+    browser.cut['/fake/yp3.bin'] = 2.5e6;               // breaks off once, and goes on by itself
+    await js(`document.getElementById('keep-one').click()`); await sleep(200); await idle(); await sleep(200);
+    check('a download that breaks off goes on where it was', browser.ranges.length === 1 && browser.ranges[0] >= 1e6, browser.ranges);
+    let k = await kept(); check('and is kept', k.length === 1 && k[0].includes('Quick copy · 3.5 MB'), k);
+    await js(`document.getElementById('kept').scrollIntoView()`); await shot('kept');
+
+    // stopped by hand, and the page closed: what came so far stays, and says so
+    browser.cut['/fake/yp4.bin'] = 1.5e6; browser.ranges.length = 0;
+    await js(`document.getElementById('keep-all').click()`); await until(`document.getElementById('keep-what').textContent.includes('1.5 of')||document.getElementById('keep-what').textContent.includes('1.0 of')`, 'part of it').catch(() => {});
+    await js(`document.getElementById('keep-stop').click()`); await idle(); await sleep(200);
+    k = await kept(); check('a stopped download says it is not finished', k.some(x => x.includes('YP4') && x.includes('Not finished: 1.0 of 2.2 MB') && !x.includes('Play')), k);
+    await go('?fake&player=yp4'); await tap('#open-picker'); await sleep(300);
+    check('and the button goes on with it', (await text('keep-all')).startsWith('Go on: keep'), await text('keep-all'));
+    browser.ranges.length = 0;
+    await js(`document.getElementById('keep-all').click()`); await sleep(200); await idle(); await sleep(200);
+    check('from there after a reload too', browser.ranges.length === 1 && browser.ranges[0] === 1 << 20, browser.ranges);
+    k = await kept(); check('both are kept', k.length === 2 && k.every(x => x.includes('Play')), k);
+
+    // a damaged download never counts
+    browser.serve['/fake/yp4-full.bin'][99] ^= 1;
+    await js(`(()=>{const c=document.getElementById('keep-full');c.checked=true;c.dispatchEvent(new Event('change'))})()`); await sleep(200);
+    await js(`document.getElementById('keep-one').click()`); await sleep(200); await idle(); await sleep(200);
+    k = await kept(); check('a damaged download is thrown away', k.length === 2 && (await text('keep-note')).includes('damaged'), [k, await text('keep-note')]);
+
+    // gone from the page: still here
+    list([]);
+    await go('?fake&player=yp4'); browser.requests.length = 0;
+    await tap('#start'); await until(`document.getElementById('start').hidden`, 'running');
+    check('a kept build outlives the list, and starts without a download', !browser.requests.some(r => r.endsWith('.bin')), browser.requests);
+    await tap('#open-picker'); await sleep(300);
+    await js(`document.querySelector('#kept .delete').click()`); await sleep(200);
+    check('Delete asks first', (await kept()).length === 2);
+    await js(`document.querySelector('#kept .delete').click()`); await sleep(300);
+    check('then deletes', (await kept()).length === 1);
+
+    // no room
+    list([one]); browser.serve['/fake/yp4-full.bin'][99] ^= 1;
+    await go('?fake&player=yp4'); await js(`navigator.storage.estimate=async()=>({usage:9e6,quota:10e6})`); await tap('#open-picker'); await sleep(300);
+    await js(`(()=>{const c=document.getElementById('keep-full');c.checked=true;c.dispatchEvent(new Event('change'))})()`); await sleep(200);
+    await js(`document.getElementById('keep-all').click()`); await sleep(200); await idle(); await sleep(200);
+    check('no room: it says so', (await text('keep-note')).startsWith("There isn't enough room"), await text('keep-note'));
+    check('and how much there is', (await text('keep-room')).includes('uses 9 MB here; 1 MB more'), await text('keep-room'));
+    await js(`document.getElementById('keeping').scrollIntoView()`); await shot('keep-full');
+    errors.length = 0;          // those failures are in the console
+  }
+  if (PART === 'offline') {
+    const list = builds({ yp3: 1.5e6, 'yp3-full': 1.6e6, yp4: 1.2e6, 'yp4-full': 1.3e6 }, '');
+    browser.serve['/builds.json'] = JSON.stringify({ builds: [list] });
+    browser.serve['/version.js'] = version();
+    await go('?player=yp4'); await js(`document.getElementById('list-dev').querySelector('a').click()`);
+    browser.down = true;
+    await go(''); check('the page starts without a connection, with the last build', await js(`document.getElementById('build-name').textContent==='YP4' && document.getElementById('build-sub').textContent.includes('Rockbox dev')`), await text('build-sub'));
+    await tap('#start'); await until(`document.getElementById('start').classList.contains('error')`, 'an error');
+    check('a build that is not here says why', /connection/i.test(await text('start-sub')), await text('start-sub'));
+    browser.down = false;
+
+    // a new version waits for the next visit, and is all there or not there
+    const css = await readFile(new URL('../web/style.css', import.meta.url), 'utf8');
+    const old = version(), id = /"version": "(\w+)"/.exec(old)[1], css2 = css + '/* new */';
+    const hash = t => createHash('sha256').update(t).digest('hex');
+    browser.serve['/version.js'] = old.replace(id, 'second').replace(hash(css), hash(css2));
+    const names = () => js(`caches.keys().then(k=>k.filter(x=>x.startsWith('shell-')).join())`);
+    const update = () => js(`navigator.serviceWorker.getRegistration().then(r=>r.update()).then(()=>1,()=>0)`);
+    await go(''); await update(); await sleep(1500);
+    await go(''); check('a half-published version is not taken', await js(`fetch('style.css').then(r=>r.text()).then(t=>!t.includes('/* new */'))`) && (await names()).includes(id), await names());
+    browser.serve['/style.css'] = css2; browser.serve['/version.js'] += '\n';
+    await update(); await sleep(1500);
+    check('a new version waits while the page is open', await js(`fetch('style.css').then(r=>r.text()).then(t=>!t.includes('/* new */'))`));
+    await go(''); await sleep(300);
+    check('the next visit has it', await js(`fetch('style.css').then(r=>r.text()).then(t=>t.includes('/* new */'))`) && await names() === 'shell-second', await names());
+    check('still isolated', await js('crossOriginIsolated'));
+    errors.length = 0;
   }
   if (PART === 'wide') {
   await size(844, 390, 3, true); await go('?fake&player=yp3'); await sleep(200); let g = await geometry();

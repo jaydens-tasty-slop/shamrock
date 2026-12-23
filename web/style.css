@@ -109,3 +109,9 @@ fieldset label:has(:focus-visible) { outline: 2px solid var(--accent); }
   #player { flex-direction: row; gap: 28px; }
   #controls { width: 340px; }
 }
+#keeping .wide-button { margin: 4px 0; }
+#keep-progress progress { width: 100%; }
+#keep-progress p { margin: 8px 0 2px; font-variant-numeric: tabular-nums; }
+#kept div { flex: 1; min-width: 0; padding: 10px 4px; overflow-wrap: anywhere; }
+#kept button { background: none; border: 0; min-width: 60px; min-height: 48px; color: var(--accent); font-size: .85rem; }
+#kept button.delete { color: var(--warn); }
