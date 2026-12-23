@@ -5,13 +5,18 @@ itself (wasm, worker). The page never sees which CPU core is inside. The CPU
 runs in a worker; the calls below are for the page's main thread.
 
 ```js
-const emu = await createEmulator({ player, file: { name, bytes }, card,
+const emu = await createEmulator({ player, file: { name, bytes, once }, extras, card,
                                    onAudio, onStatus, onExit });
 ```
 
 - `player`: `"yp3"`, `"yp3-t28m"`, `"yp4"`, `"m7"`, `"ts17"` or `"ts28"`.
 - `file`: the build as downloaded (a release `.tar.xz`, or a dev build's file
-  in the same format), a Uint8Array and its name. The emulator unpacks it.
+  in the same format), a Uint8Array and its name. The emulator unpacks it. `once`:
+  the page doesn't need the bytes again, so they are moved to the worker, not copied.
+- `extras`: null, or more files for the card: `{ bytes, files: [{ path, size, type, needs }] }`,
+  `bytes` holding them one after the other. A file is left out if the card lacks the file it
+  `needs` (a book without Reader), a `model` if the card has it already. A card with extras
+  is another card: keep what `saveCard()` gives apart.
 - `card`: what `saveCard()` returned earlier for the same file, all of it, the
   newest of each `index`; or null for a fresh card: the build's own card files.
   The same file always unpacks to the same card.
@@ -52,8 +57,20 @@ player first.
 `web/builds.json`, written by `tools/builds.py`: `{ builds: [{ id, title, date,
 kind, source, files }] }`; a dev build has `branch` and `commit` too. `files` has
 one entry per player, `{ url, size, full: { url, size } }`: the page starts with
-the small package at `url` (`tools/slim.py`) and offers `full`.
+the small package at `url` (`tools/slim.py`) and offers `full`. Both have a `sha256`: a
+download counts only if it matches. `extras`, beside `builds`: test music and books in one
+file (`tools/builds.py extras`), `{ url, size, sha256, credits, files }`.
 
 A dev build is `tools/dev_build.py`'s, published by `tools/publish_dev.sh` as a
 prerelease of this repository with the archive of its exact source. The site
 takes the newest 3 (`tools/fetch-dev.sh`).
+
+## Without a connection
+
+`tools/version.py`, run last before the site is published, writes `web/version.js`: the page's
+own files and their checksums. `web/sw.js` keeps them as one version and serves them from there;
+a new version is fetched whole beside it and takes over at the next visit, before a player
+starts. A checkout has no `version.js`, and there every file comes from the server.
+
+Builds are in IndexedDB (`web/shelf.js`), in 1 MB pieces, so a broken download goes on. What
+someone keeps (`web/keep.js`) stays until they delete it, also when it is no longer in the list.

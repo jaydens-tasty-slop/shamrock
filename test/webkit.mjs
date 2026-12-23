@@ -15,7 +15,9 @@ for (let i = 0; i < args.length; i += 2) {
   server.serve['/' + url] = body;
   files[args[i]] = { url, size: body.length, sha256: createHash('sha256').update(body).digest('hex') };
 }
-server.serve['/builds.json'] = JSON.stringify({ builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-23', kind: 'release', source: 'https://example.com/', files }] });
+// the test music, if tools/builds.py extras put it in web/
+const listed = await readFile(new URL('../web/builds.json', import.meta.url), 'utf8').then(JSON.parse, () => ({}));
+server.serve['/builds.json'] = JSON.stringify({ extras: listed.extras, builds: [{ id: 'real', title: 'Rockbox', date: '2026-12-23', kind: 'release', source: 'https://example.com/', files }] });
 server.serve['/version.js'] = version();
 
 let failed = 0;
@@ -54,6 +56,14 @@ try {
   check(`${players.length} kept, after a break at 5 MB (resumed at ${server.ranges})`, server.ranges.length === 1 && server.ranges[0] >= 4e6, server.ranges);
   console.log(`webkit: ${first.toFixed(0)} MB before, at most ${most.toFixed(0)} MB while keeping; ${await text('keep-room')}`);
   await page.waitForTimeout(300); await shot('kept');
+  if (listed.extras) {
+    await page.click('#extras-add');
+    await page.waitForFunction(() => !document.getElementById('picker').open, null, { timeout: 60000 });
+    await page.click('#open-picker');
+    const t = Date.now(); await page.waitForFunction(() => document.getElementById('extras-add').textContent.startsWith('On every'), null, { timeout: 15000 }).catch(() => {}); console.log(`webkit: the picker was right after ${Date.now() - t} ms`);
+    check('the test music is on the cards', (await text('extras-add')).startsWith('On every') && await page.evaluate(async u => (await fetch(u)).ok, await page.getAttribute('#extras-credits', 'href')), await text('extras-add'));
+    await page.evaluate(() => document.getElementById('extras').scrollIntoView()); await shot('extras');
+  }
   await context.close();
 
   server.down = true;
@@ -65,6 +75,11 @@ try {
     const colors = await page.evaluate(() => { const c = document.getElementById('screen'); return new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size; });
     check(`${p} boots without a connection: ${(await text('speed')).replace('\n', ', ')}`, await page.evaluate(() => document.getElementById('start').hidden) && colors > 1, [colors, await text('start-sub')]);
     await shot('offline-' + p);
+    if (listed.extras && !await page.isHidden('.pad')) {        // Home, then Files
+      const at = await page.locator('.pad').boundingBox(), tap = async (x, y) => { await page.touchscreen.tap(at.x + at.width * x, at.y + at.height * y); await page.waitForTimeout(1500); };
+      if (await page.locator('.combos .key').count()) await page.tap('.combos .key'); await page.waitForTimeout(1000);
+      await tap(.5, .5); await shot('files-' + p);
+    }
     await context.close();
   }
 } catch (e) { failed++; console.log('webkit: FAIL', e.message); await shot('failed')?.catch?.(() => {}); }

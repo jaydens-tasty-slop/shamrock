@@ -15,5 +15,6 @@ struct fat32 *fat32_new(struct sdcard *card);
 bool fat32_add_dir(struct fat32 *f, const char *path);
 bool fat32_add_file(struct fat32 *f, const char *path);
 bool fat32_write(struct fat32 *f, const uint8_t *data, size_t n);
+bool fat32_has(struct fat32 *f, const char *path);
 bool fat32_finish(struct fat32 *f);     /* and frees it */
 #endif

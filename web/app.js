@@ -1,7 +1,7 @@
 import { PLAYERS } from './players.js';
-import { goOffline } from './offline.js';
+import { goOffline, outdated } from './offline.js';
 import { take, shelf } from './shelf.js';
-import { setUpKeeping, showKeeping, withKept } from './keep.js';
+import { asBuild, extrasOn, setUpKeeping, showKeeping, withKept } from './keep.js';
 import { openSpeedTest } from './speed-test.js';
 import { CardKeeper, cardName, loadCard } from './card.js';
 
@@ -15,6 +15,7 @@ const EMULATOR = params.has('fake') ? './fake/emulator.js' : './emu/emulator.js'
 const LIST = new URL(params.has('fake') ? 'fake/builds.json' : 'builds.json', location.href);
 
 let builds = [];
+let extras = null;      // test music and books, from the list
 let current = null;     // { playerId, build?, full?, file? }
 let emu = null, keeper = null, starting = false, paused = false;
 
@@ -328,11 +329,27 @@ const packageOf = ({ build, playerId, full }) => {
   return full && f.full || f;
 };
 
+// The test music and books, if they are wanted on the cards. A player starts
+// without them if they can't be had now.
+async function wantedExtras(live) {
+  if (!extras || !extrasOn()) return null;
+  try {
+    const { bytes } = await take({ ...asBuild(extras), address: new URL(extras.url, LIST), keep: true,
+      onProgress: got => live() && overlay('Loading', `Test music and books, ${MB(got)} of ${MB(extras.size)} MB`, { progress: got / extras.size }) });
+    return { bytes, files: extras.files };
+  } catch (e) {
+    console.warn('No test music:', e);
+    if (live()) note(`The test music and books are not on the card now: ${e.message}`);
+    return null;
+  }
+}
+
 async function start() {
   if (starting || !current) return;
   unlockAudio();
   if (paused) { setPaused(false); return; }
   if (emu) return;
+  if (outdated()) { location.reload(); return; }
   const job = current;                  // another build may be picked meanwhile
   starting = true;
   const live = () => job === current;
@@ -344,11 +361,13 @@ async function start() {
       onProgress: got => live() && overlay('Loading', `Downloading, ${MB(got)} of ${MB(from.size)} MB`, { progress: got / from.size }) });
     if (!live()) return;
     await letGo;                // the last player's card is still being saved
-    const name = await cardName(job.playerId, file.bytes);
+    const more = await wantedExtras(live);
+    if (!live()) return;
+    const name = await cardName(job.playerId, file.bytes, more && extras.sha256);
     const card = await loadCard(name).catch(e => { console.warn('No kept card:', e); return null; });
     const { createEmulator } = await import(EMULATOR);
     const e = await createEmulator({
-      player: job.playerId, file, card,
+      player: job.playerId, file, card, extras: more,
       onAudio: (s, r) => live() && !paused && onAudio(s, r),
       onStatus: s => live() && !emu && overlay('Loading', s.stage, { progress: s.progress ?? 0 }),
       onExit: ({ reason }) => live() && ended(reason),
@@ -548,12 +567,13 @@ let listError = '';
 try {
   const res = await fetch(LIST, { cache: 'no-cache' });
   if (!res.ok) throw new Error(res.status);
-  builds = (await res.json()).builds;
+  ({ builds, extras = null } = await res.json());
 } catch (e) { listError = "Couldn't load the list of builds. You can still open a file."; console.warn(e); }
-const kept = (await shelf()).filter(e => e.keep && e.whole);
+const kept = (await shelf()).filter(e => e.keep && e.whole && e.playerId);
 builds = withKept(builds, kept);
 if (builds.length) listError = '';
-setUpKeeping({ list: LIST, builds: () => builds, current: () => current,
+setUpKeeping({ list: LIST, builds: () => builds, current: () => current, extras: () => extras,
+  restart: () => { choose({ ...current }, { push: false }); $('picker').close(); },
   play: (build, playerId, full) => { choose({ playerId, build, full }); $('picker').close(); } });
 
 // A start without an address of its own goes on with the last build.

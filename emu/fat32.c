@@ -62,6 +62,14 @@ static uint32_t block_of(const struct fat32 *f, uint32_t cluster)
     return f->data + (cluster - 2) * CLUSTER_BLOCKS;
 }
 
+static struct node *child(const struct node *at, const char *name, size_t len)
+{
+    struct node *n = at->child;
+    while (n && (strlen(n->name) != len || strncasecmp(n->name, name, len)))
+        n = n->next;
+    return n;
+}
+
 static struct node *add(struct fat32 *f, const char *path, bool dir)
 {
     struct node *at = &f->root, *n;
@@ -69,9 +77,7 @@ static struct node *add(struct fat32 *f, const char *path, bool dir)
         path++;
     while (*path) {
         size_t len = strcspn(path, "/");
-        for (n = at->child; n; n = n->next)
-            if (strlen(n->name) == len && !strncasecmp(n->name, path, len))
-                break;
+        n = child(at, path, len);
         if (!n) {
             n = calloc(1, sizeof *n);
             n->name = strndup(path, len);
@@ -102,6 +108,17 @@ static void flush(struct fat32 *f)
                      f->block);
     }
     f->file = NULL;
+}
+
+bool fat32_has(struct fat32 *f, const char *path)
+{
+    const struct node *at = &f->root;
+    while (at && *(path += strspn(path, "/"))) {
+        size_t len = strcspn(path, "/");
+        at = child(at, path, len);
+        path += len;
+    }
+    return at;
 }
 
 bool fat32_add_dir(struct fat32 *f, const char *path)

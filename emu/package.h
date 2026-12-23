@@ -23,5 +23,6 @@ const char *package_feed(struct package_reader *r, const uint8_t *data, size_t n
 const char *package_add(struct package_reader *r, const char *path, const uint8_t *data,
                         size_t n);
 /* Finishes the card and hands everything over; the reader is gone. */
+bool package_has(struct package_reader *r, const char *path);
 const char *package_end(struct package_reader *r, struct package *out);
 #endif

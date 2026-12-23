@@ -238,6 +238,8 @@ const char *package_add(struct package_reader *r, const char *path, const uint8_
     return r->error;
 }
 
+bool package_has(struct package_reader *r, const char *path) { return fat32_has(r->fat, path); }
+
 const char *package_end(struct package_reader *r, struct package *out)
 {
     const char *error = r->error;

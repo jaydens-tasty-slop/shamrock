@@ -37,6 +37,11 @@ plays it cleanly here. On the YP4 and the M7 a frame takes the
 time it does on the players, code in flash runs within 1% of a YP4's speed and reading
 data from flash takes 4% longer than on an M7; the card is timed as the YP3's.
 
+The page works without a connection: it starts from the browser's own copy, and *Without a
+connection* in its list keeps builds, one or every player's newest, until you delete them. On an
+iPhone add it to the Home Screen first (Share, Add to Home Screen) and keep them there; what
+Safari keeps isn't shared with it. The same place adds test music and books to the players' cards.
+
 It contains no manufacturer's firmware and no boot ROM. It starts the Rockbox
 image the way the boot loader would, and models only the hardware Rockbox's
 own open drivers use.
@@ -78,6 +83,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
     node test/page.mjs              # the page alone, with a stand-in emulator
+    node test/webkit.mjs PLAYER PACKAGE   # keeping builds, in Safari's engine (playwright)
     test/fetch_dev.py               # the site takes every player's dev build (jq)
     test/package_player.py          # which player a package is for
     test/flashtime.c                # a plugin that times code in flash, here and on a player

@@ -35,7 +35,21 @@ async function load() {
   return WebAssembly.instantiate(await response.arrayBuffer(), env);
 }
 
-async function start({ player, file, card, epoch }) {
+// More files for the card (docs/interface.md, extras), as a player can use them
+function addExtras({ bytes: all, files }) {
+  const has = path => withText(path, x.load_has);
+  let at = 0;
+  for (const f of files) {
+    const data = all.subarray(at, at += f.size);
+    if (f.needs && !has(f.needs) || f.type === 'model' && has(f.path)) continue;
+    const p = x.shamrock_alloc(data.length);
+    bytes(p, data.length).set(data);
+    check(withText(f.path, path => x.load_add(path, p, data.length)));
+    x.shamrock_dealloc(p);
+  }
+}
+
+async function start({ player, file, extras, card, epoch }) {
   status('Starting', 0);
   x = (await load()).instance.exports;
   x._initialize?.();
@@ -49,6 +63,7 @@ async function start({ player, file, card, epoch }) {
     status('Unpacking', at / file.bytes.length);
   }
   x.shamrock_dealloc(p);
+  if (extras) addExtras(extras);
   check(withText(player, name => x.start(name, epoch)));
   if (card) restoreCard(card);
   postMessage({ type: 'ready' });

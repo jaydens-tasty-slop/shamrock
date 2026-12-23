@@ -25,7 +25,7 @@ session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sess
 await cdp('Page.enable'); await cdp('Runtime.enable');
 const js = async e => { const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description); return r.result.value; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const until = async (e, what) => { for (let i = 0; i < 400; i++) { if (await js(e).catch(() => 0)) return; await sleep(50); } throw new Error('timed out: ' + what); };
+const until = async (e, what, seconds = 20) => { for (let i = 0; i < seconds * 20; i++) { if (await js(e).catch(() => 0)) return; await sleep(50); } throw new Error('timed out: ' + what); };
 const check = (what, ok, got = '') => { if (!ok) browser.failed++; console.log(`${PART}: ${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ' ' + JSON.stringify(got)}`); };
 const size = (width, height, deviceScaleFactor, mobile) => Promise.all([cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile }), cdp('Emulation.setTouchEmulationEnabled', { enabled: mobile, maxTouchPoints: 5 })]);
 const shot = async name => { if (OUT) await writeFile(path.join(OUT, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); };

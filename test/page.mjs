@@ -197,7 +197,11 @@ try {
     browser.serve['/style.css'] = css2; browser.serve['/version.js'] += '\n';
     await update(); await sleep(1500);
     check('a new version waits while the page is open', await js(`fetch('style.css').then(r=>r.text()).then(t=>!t.includes('/* new */'))`));
-    await go(''); await sleep(300);
+    // At once, or when the browser has let the old one go: then the page is
+    // usable meanwhile, and loads again before a player starts.
+    await go(''); check('the page is there while it changes over', true);
+    await until(`caches.keys().then(k=>k.filter(x=>x.startsWith('shell-')).join()==='shell-second')`, 'the new version', 45);
+    await until(`navigator.serviceWorker.controller?.state==='activated'`, 'its worker');
     check('the next visit has it', await js(`fetch('style.css').then(r=>r.text()).then(t=>t.includes('/* new */'))`) && await names() === 'shell-second', await names());
     check('still isolated', await js('crossOriginIsolated'));
     errors.length = 0;

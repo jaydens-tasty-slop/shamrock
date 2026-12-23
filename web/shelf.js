@@ -61,7 +61,7 @@ async function* rest(address, at, size, signal) {
 // The bytes of a build's file: from here if it is here, else downloaded, or
 // the rest of it. keep: the user chose to keep it, so not finding room for it
 // is an error; else it is only fetched again next time. One package is in
-// memory at a time, and one download of a build at a time.
+// memory at a time (once: the emulator may have it, nobody else needs it), and one download of a build at a time.
 export const take = what => navigator.locks ? navigator.locks.request('build ' + idOf(what.file), () => fetchBuild(what)) : fetchBuild(what);
 
 async function fetchBuild({ build, playerId, full, file, address, keep = false, onProgress = () => {}, signal }) {
@@ -100,7 +100,7 @@ async function fetchBuild({ build, playerId, full, file, address, keep = false, 
   let got = entry.got;
   onProgress(got);
   if (entry.whole) {
-    if (await right(bytes, file)) return { name, bytes };
+    if (await right(bytes, file)) return { name, bytes, once: true };
     got = entry.got = 0; entry.whole = false;           // damaged: from the start
   }
 
@@ -131,5 +131,5 @@ async function fetchBuild({ build, playerId, full, file, address, keep = false, 
   }
   entry.whole = true;
   await store(builds => builds.put(entry));
-  return { name, bytes };
+  return { name, bytes, once: true };
 }

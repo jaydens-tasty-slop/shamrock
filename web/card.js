@@ -25,10 +25,11 @@ function open() {
 }
 const piecesOf = name => IDBKeyRange.bound([name, 0], [name, Infinity]);
 
-export async function cardName(player, bytes) {
+// extras: the checksum of what else is on the card, if anything
+export async function cardName(player, bytes, extras) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const hex = Array.from(hash.subarray(0, 12), b => b.toString(16).padStart(2, '0')).join('');
-  return `${FORMAT}/${player}/${hex}`;
+  return `${FORMAT}/${player}/${hex}${extras ? '+' + extras.slice(0, 16) : ''}`;
 }
 
 // The kept pieces, for createEmulator's `card`; null for a fresh card.

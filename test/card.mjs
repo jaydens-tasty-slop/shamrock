@@ -21,6 +21,11 @@ async function boot(changes = []) {
     mem(p, piece.length).set(piece);
     if (x.load_feed(p, piece.length)) throw new Error('load');
   }
+  // more files for the card, as web/emu/worker.js adds them
+  const has = path => x.load_has(name(path));
+  if (!has('.rockbox/ROCKS/games') || has('.rockbox/rocks/none') || has('extra')) throw new Error('load_has');
+  mem(p, 3).set([1, 2, 3]);
+  if (x.load_add(name('extra/a.bin'), p, 3) || !has('extra/a.bin')) throw new Error('load_add');
   if (x.start(name('yp3'), 1766430000)) throw new Error('start');
   for (const c of changes) { mem(p, CHUNK).set(c.bytes); x.card_restore(c.index, p); }
   return {

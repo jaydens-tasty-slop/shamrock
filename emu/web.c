@@ -31,6 +31,9 @@ const char *EXPORT(load_add)(const char *path, const uint8_t *p, unsigned n)
     return package_add(reader, path, p, n);
 }
 
+/* Is there a file or directory of that name on the card so far? */
+int EXPORT(load_has)(const char *path) { return package_has(reader, path); }
+
 static void on_audio(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate)
 {
     (void)ctx;

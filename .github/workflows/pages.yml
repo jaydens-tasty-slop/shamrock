@@ -24,10 +24,13 @@ jobs:
         run: |
           tools/fetch-release.sh d6e563558b-261222 yp3
           tools/fetch-dev.sh
+          tools/fetch-extras.sh
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Boot it once
         run: node test/card.mjs build/packages/rockbox-yp3-*.tar.xz
+      - name: The list of the page's own files, for a start without a connection
+        run: python3 tools/version.py
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web

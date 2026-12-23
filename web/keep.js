@@ -9,9 +9,15 @@ const MB = bytes => (bytes / 1e6).toFixed(1);
 const GB = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 const nameOf = b => b.commit ? `${b.branch} ${b.commit.slice(0, 10)}` : b.title;
 
-let page = null;        // { list, builds(), current(), play(build, playerId, full) }
+let page = null;        // { list, builds(), current(), play(build, playerId, full), extras(), restart() }
 let running = null;     // the AbortController of what is being fetched
 let asked = null;       // the kept build whose Delete was tapped once
+
+// Test music and books (the list's extras) are kept like a build of no player.
+export const asBuild = extras => ({ build: { id: 'extras', title: 'Test music and books' }, playerId: null, full: false, file: extras });
+const EXTRAS = 'shamrock-extras';
+export const extrasOn = () => { try { return localStorage.getItem(EXTRAS) === 'on'; } catch { return false; } };
+const setExtras = on => { try { on ? localStorage.setItem(EXTRAS, 'on') : localStorage.removeItem(EXTRAS); } catch { /* not kept, then */ } };
 
 // The build list with the kept builds that are no longer in it
 export function withKept(builds, kept) {
@@ -48,8 +54,9 @@ async function room() {
 
 const FULL = "There isn't enough room for it. Delete a kept build, or free some space on this device.";
 
+// Resolves to whether all of them are kept.
 async function keep(all) {
-  if (running) return;
+  if (running) return false;
   running = new AbortController();
   const { signal } = running;
   say('');
@@ -62,7 +69,7 @@ async function keep(all) {
     if (known && need > free) throw Object.assign(new Error(FULL), { name: 'QuotaExceededError' });
     for (const [i, w] of all.entries()) {
       const show = got => {
-        $('keep-what').textContent = `${PLAYERS[w.playerId].title}${all.length > 1 ? `, ${i + 1} of ${all.length}` : ''}: ${MB(got)} of ${MB(w.file.size)} MB`;
+        $('keep-what').textContent = `${PLAYERS[w.playerId]?.title ?? w.build.title}${all.length > 1 ? `, ${i + 1} of ${all.length}` : ''}: ${MB(got)} of ${MB(w.file.size)} MB`;
         $('keep-bar').value = got / w.file.size;
       };
       show(0);
@@ -71,14 +78,17 @@ async function keep(all) {
       render();
     }
     if (!await startsOffline()) say("The builds are kept, but this browser won't start the page without a connection.");
+    return true;
   } catch (e) {
     if (signal.aborted) say('Stopped. What is here so far stays; the same button goes on with it.');
     else if (isFull(e)) say(FULL);
     else if (e.name === 'InvalidStateError' || e.name === 'UnknownError') say("This browser doesn't let the page keep builds. That is so in a private window.");
     else say(`${e.message} What is here so far stays; the same button goes on with it.`);
     console.warn('Keeping stopped:', e);
+    return false;
   } finally {
     running = null;
+    $('keep-progress').hidden = true;
     lock?.release().catch(() => {});
     render();
   }
@@ -112,7 +122,8 @@ async function render() {
   const mine = ++turn;
   const [all, space, persistent] = await Promise.all([shelf(), room(), navigator.storage?.persisted?.().catch(() => false)]);
   if (mine !== turn) return;            // a newer one is on its way
-  const kept = all.filter(e => e.keep), whole = w => kept.some(e => e.whole && e.id === idOf(w.file));
+  renderExtras(all);
+  const kept = all.filter(e => e.keep && e.playerId), whole = w => kept.some(e => e.whole && e.id === idOf(w.file));
   const { build, playerId } = page.current() ?? {}, one = build?.files[playerId] && wants(build, playerId), six = newest();
   const begun = list => list.some(w => kept.some(e => e.id === idOf(w.file)));
   $('keep-one').hidden = !one;
@@ -130,6 +141,17 @@ async function render() {
   $('keep-room').textContent = (space.known ? `This page uses ${GB(space.used)} here; ${GB(space.free)} more would fit. ` : '') +
     (persistent ? 'What is kept stays until you delete it.' : 'The browser may clear it when this device runs out of space.');
 }
+function renderExtras(all) {
+  const extras = page.extras(), here = extras && all.find(e => e.id === idOf(extras)), on = extrasOn();
+  $('extras').hidden = !extras;
+  if (!extras) return;
+  $('extras-credits').href = new URL(extras.credits, page.list);
+  $('extras-add').textContent = on ? 'On every player\'s card' : here?.whole ? 'Put them on the cards' : `Add test music and books (${MB(extras.size - (here?.got ?? 0))} MB)`;
+  $('extras-add').disabled = !!running || on && !!here?.whole;
+  $('extras-remove').hidden = !here && !on;
+  $('extras-remove').disabled = !!running;
+}
+
 export const showKeeping = () => { if (page) render(); };
 
 export function setUpKeeping(p) {
@@ -139,5 +161,16 @@ export function setUpKeeping(p) {
   $('keep-full').addEventListener('change', render);
   $('keep-one').addEventListener('click', () => { const { build, playerId } = page.current(); keep([wants(build, playerId)]); });
   $('keep-all').addEventListener('click', () => keep(newest()));
+  $('extras-add').addEventListener('click', async () => {
+    if (!await keep([asBuild(page.extras())])) return;
+    setExtras(true);
+    page.restart();
+  });
+  $('extras-remove').addEventListener('click', async () => {
+    const was = extrasOn();
+    setExtras(false);
+    await remove(idOf(page.extras())).catch(err => say(`They couldn't be deleted: ${err.message}`));
+    if (was) page.restart(); else render();
+  });
   $('keep-stop').addEventListener('click', () => running?.abort());
 }

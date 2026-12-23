@@ -4,6 +4,7 @@
 web/builds/ (docs/interface.md).
 
     tools/builds.py add PACKAGE.tar.xz... [--dev --source URL] [--title T]
+    tools/builds.py extras FOLDER      test music and books for every player's card
     tools/builds.py list
 
 Packages of one version (their MANIFEST's) are one build. A dev build
@@ -52,14 +53,18 @@ def entry(file: Path) -> dict:
             "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
 
 
+def read() -> dict:
+    return json.loads(LIST.read_text()) if LIST.exists() else {"builds": []}
+
+
 def load() -> list[dict]:
-    return json.loads(LIST.read_text())["builds"] if LIST.exists() else []
+    return read()["builds"]
 
 
 def save(builds: list[dict]) -> None:
     dev = [b for b in builds if b["kind"] == "dev"][DEV_KEEP:]
     builds = [b for b in builds if b not in dev]
-    LIST.write_text(json.dumps({"builds": builds}, indent=1) + "\n")
+    LIST.write_text(json.dumps(read() | {"builds": builds}, indent=1) + "\n")
     for b in dev:
         shutil.rmtree(WEB / "builds" / b["id"])
         print(f"removed {b['id']}")
@@ -94,6 +99,31 @@ def add(args: argparse.Namespace) -> None:
     save(builds)
 
 
+# What a type of file is good for only with a plugin on the card
+NEEDS = {"book": ".rockbox/rocks/apps/reader.rock", "model": ".rockbox/rocks/apps/rockgpt.rock"}
+
+
+def extras(args: argparse.Namespace) -> None:
+    """The files of FOLDER/manifest.json one after the other in one download"""
+    listed = json.loads((args.folder / "manifest.json").read_text())["files"]
+    out = WEB / "builds/extras"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    files = []
+    with (out / "files.bin").open("wb") as f:
+        for item in listed:
+            data = (args.folder / "card" / item["path"]).read_bytes()
+            if hashlib.sha256(data).hexdigest() != item["sha256"]:
+                raise SystemExit(f"{item['path']}: not the file that was listed")
+            f.write(data)
+            files.append({"path": item["path"], "size": len(data), "type": item["type"]}
+                         | ({"needs": NEEDS[item["type"]]} if item["type"] in NEEDS else {}))
+    shutil.copyfile(args.folder / "CREDITS.md", out / "CREDITS.md")
+    LIST.write_text(json.dumps(read() | {"extras": entry(out / "files.bin") | {
+        "credits": str((out / "CREDITS.md").relative_to(WEB)), "files": files}}, indent=1) + "\n")
+    print(f"extras: {len(files)} files")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -104,6 +134,9 @@ def main() -> None:
     a.add_argument("--source")
     a.add_argument("--title")
     a.set_defaults(run=add)
+    e = sub.add_parser("extras")
+    e.add_argument("folder", type=Path)
+    e.set_defaults(run=extras)
     sub.add_parser("list").set_defaults(run=lambda _: [print(b["kind"], b["id"], *b["files"])
                                                        for b in load()])
     args = p.parse_args()
