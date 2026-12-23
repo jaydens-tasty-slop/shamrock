@@ -140,7 +140,7 @@ def main() -> int:
         raise SystemExit(__doc__)
     player, package, *names = sys.argv[1:]
     names = names or list(FORMATS)
-    with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(3) as pool:
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as d, ThreadPoolExecutor(3) as pool:
         folders = {n: Path(d, n) for n in names}
         for f in folders.values():
             f.mkdir()

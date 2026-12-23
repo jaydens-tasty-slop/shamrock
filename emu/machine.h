@@ -37,7 +37,8 @@ struct machine {
     /* set by the hardware */
     uint32_t cpu_hz;                /* follows the clock registers */
     uint32_t flash_fetch_ns;        /* one uncached 32-bit flash fetch */
-    bool clock_changed;             /* either of those did */
+    unsigned cpu_percent;           /* the host's doing: below 100 the CPU alone is slower */
+    bool clock_changed;             /* any of those did */
     uint64_t next_event;            /* when to call run_events */
     enum stop_reason stop;
 

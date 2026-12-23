@@ -21,8 +21,37 @@ ran the same loops on their own Cortex-M4 machine.
 | Ours, native | 261 | 316 | 204 |
 | Ours, wasm in node 26 | 109 | 121 | 96 |
 
-rsemu's figure is for 60 M steps from the start of the CRC loop. No figure
-here is from the phone: nothing has run on it yet.
+rsemu's figure is for 60 M steps from the start of the CRC loop.
+
+## On the phone
+
+The page's speed test on an iPhone 12, 2026-12-22, wall time: CRC 304, FIR 297,
+branchy 159. The slowest is 2.8 times the goal, so the YP3 and the YP3-T28M
+need no JIT and no threads.
+
+The TS28 runs at 96 MHz, 128 when boosted. What its firmware asks for, in
+millions of instructions a second of its own time:
+
+| | |
+| --- | --- |
+| A still menu | under 1 |
+| MP3, FLAC or Opus, Now Playing on screen | 17-24, peaks to 33 |
+| Scrolling a list without a stop | 73 |
+| The plasma demo, which never sleeps | 67 |
+| The same at 128 MHz | about 100, not measured |
+
+The same scenes in wasm on the PC took 8 to 16% of its time for music and 60%
+for scrolling, with the picture and sound copies. Its loops then ran at about
+185, 180 and 130, so this code runs about as fast as the branchy loop. By that
+the phone would spend about half its time on scrolling and two thirds on a
+boosted program that never sleeps. That is worked out, not measured: no player
+has run on the phone yet. The page's own drawing and sound run on another
+thread and aren't in it.
+
+A hot phone or its Low Power Mode may be much slower. When the emulator works more than
+90% of the time, the page slows the player's CPU alone, down to a tenth, and
+speeds it up again below 60% (`pace()` in `web/emu/worker.js`). The firmware's
+clock, sound and screen keep their pace; at 20% the TS28 still plays an MP3.
 
 ## What rules each out
 
@@ -44,9 +73,8 @@ here is from the phone: nothing has run on it yet.
   wasm's cost.
 - **rsemu**: about a tenth of the goal natively. Its JIT is for other CPUs.
 
-So ours stays for now: it gets the tests right, is a hundredth of the size and
-needs no threads. If the phone shows that it's too slow, the fork is the next
-thing to try, starting with that crash.
+So ours stays: it gets the tests right, is a hundredth of the size, needs no
+threads and is fast enough on the phone.
 
 ## Ours
 

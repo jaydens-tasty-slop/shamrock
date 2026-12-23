@@ -17,7 +17,8 @@ Works on the YP3, checked in Chromium on a PC:
 - Playing WAV, FLAC, MP3, Vorbis, AAC and Opus: what comes out matches ffmpeg's
   decode of the same file (`test/sound.py`).
 
-Not tested yet: any iPhone, Safari or Firefox, and the sound against a recording
+On an iPhone 12 only the speed test has run, and it is fast enough for all three
+(`docs/cpu-core.md`). Not tested yet: the players themselves there, Firefox, and the sound against a recording
 of a real player.
 
 Not there: the radio, the microphone (it records silence), Bluetooth and USB.
@@ -52,6 +53,7 @@ own open drivers use.
     test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
+    node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
     node test/page.mjs              # the page alone, with a stand-in emulator
     test/flashtime.c                # a plugin that times code in flash, here and on a player
 

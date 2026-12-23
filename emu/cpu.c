@@ -48,6 +48,7 @@ struct cpu {
     uint64_t time;                  /* at the slice's end, 1/4096 ns */
     uint64_t cycle;                 /* cycles at the slice's end */
     uint64_t per_cycle;             /* 1/4096 ns */
+    uint64_t per_tick;              /* what it is at the player's own speed: SysTick's */
     uint32_t fetch;                 /* cycles per flash halfword */
     uint64_t instructions, idle;
 
@@ -78,7 +79,7 @@ static uint64_t cycles_now(const struct cpu *c) { return c->cycle - c->left; }
 
 static uint64_t systick_period(const struct cpu *c, uint32_t ticks)
 {
-    return c->systick_ctrl & 4 ? ticks * c->per_cycle
+    return c->systick_ctrl & 4 ? ticks * c->per_tick
                                : ((uint64_t)ticks << NS_SHIFT) * 1000 /
                                  (c->m->systick_ref_hz / 1000000u);
 }
@@ -86,8 +87,9 @@ static uint64_t systick_period(const struct cpu *c, uint32_t ticks)
 static void set_clock(struct cpu *c)
 {
     uint32_t hz = c->m->cpu_hz ? c->m->cpu_hz : 1000000;
-    c->per_cycle = ((1000000000ull << NS_SHIFT) + hz / 2) / hz;
-    c->fetch = (uint32_t)(((uint64_t)c->m->flash_fetch_ns << NS_SHIFT) / c->per_cycle) / 2;
+    c->per_tick = ((1000000000ull << NS_SHIFT) + hz / 2) / hz;
+    c->per_cycle = c->per_tick * 100 / (c->m->cpu_percent ? c->m->cpu_percent : 100);
+    c->fetch = (uint32_t)(((uint64_t)c->m->flash_fetch_ns << NS_SHIFT) / c->per_tick) / 2;
 }
 
 /* ---- memory ---- */

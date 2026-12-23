@@ -57,6 +57,13 @@ const char *EXPORT(start)(const char *player, double wall_epoch)
 
 /* Up to guest time `ms`: 1 while the player is on. */
 int EXPORT(run)(double ms) { return session_run(&s, (uint64_t)(ms * 1e6)); }
+/* A slower CPU for a slow host, 10 to 100 %: the player's clocks, sound and
+ * screen keep their pace. */
+void EXPORT(cpu_percent)(unsigned percent)
+{
+    s.m->cpu_percent = percent;
+    s.m->clock_changed = true;
+}
 const char *EXPORT(end_reason)(void) { return session_end_reason(&s); }
 
 /* The picture, or NULL when it is the one from the last call. */

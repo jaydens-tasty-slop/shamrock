@@ -1,8 +1,7 @@
 // Headless Chromium and a web server for the page's tests. No packages needed.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 const WEB = path.resolve(import.meta.dirname, '../web'), OUT = process.argv[2] || '', PART = process.argv[3] || '';
@@ -22,7 +21,8 @@ const srv = createServer(async (q, r) => {
 }).listen(0, '127.0.0.1');
 await new Promise(r => srv.on('listening', r));
 const BASE = `http://127.0.0.1:${srv.address().port}/sub/`;     // under a folder, as a Pages project site could be
-const prof = await mkdtemp(path.join(tmpdir(), 'shamrock-'));
+await mkdir(path.join(WEB, '../build'), { recursive: true });
+const prof = await mkdtemp(path.join(WEB, '../build/chromium-'));     // up to 200 MB: not in /tmp
 const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${prof}`, 'about:blank']);
 const wsUrl = await new Promise(r => { let s = ''; chrome.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) r(m[0]); }); });
 const ws = new WebSocket(wsUrl); await new Promise(r => ws.onopen = r);

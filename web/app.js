@@ -83,7 +83,7 @@ setInterval(() => {
   if (mark && t > mark.t) {
     const dt = t - mark.t, mips = (s.instructions - mark.instructions) / dt / 1000;
     const real = 100 * (s.guestMs - mark.guestMs) / dt;
-    $('speed').textContent = `${mips.toFixed(0)} M instr/s\n${real.toFixed(0)}% speed · ${Math.round(shown * 1000 / dt)} fps`;
+    $('speed').textContent = `${mips.toFixed(0)} M instr/s\n${real.toFixed(0)}% speed${s.percent < 100 ? ` · CPU ${s.percent}%` : ''} · ${Math.round(shown * 1000 / dt)} fps`;
   }
   mark = { t, ...s };
   shown = 0;

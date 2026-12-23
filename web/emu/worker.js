@@ -10,6 +10,7 @@ const FRAME_MS = 15;
 let x, running = false, over = false;
 let origin = 0;             // performance.now() at guest time 0
 let shown = 0, underruns = 0;
+let percent = 100, busy = 0, looked = 0;
 let timer = 0, queued = false;
 
 const status = (stage, progress) => postMessage({ type: 'status', stage, progress });
@@ -71,7 +72,7 @@ function again(ms) {
 
 function report(now) {
   const m = { type: 'tick', stats: { instructions: x.instructions(), guestMs: x.guest_ms(),
-                                     idleMs: x.idle_ms(), underruns } };
+                                     idleMs: x.idle_ms(), underruns, percent } };
   const move = [];
   if (now - shown >= FRAME_MS || over) {
     const p = x.frame();
@@ -90,6 +91,21 @@ function report(now) {
     move.push(m.audio.buffer);
   }
   postMessage(m, move);
+}
+
+// A host too slow for the player gets a player with a slower CPU: its menus lag,
+// but its sound goes on. Looks at how much of the time the emulator worked.
+const LOOK_MS = 250;
+function pace(now) {
+  const dt = now - looked;
+  if (dt < LOOK_MS) return;
+  const load = busy / dt;
+  busy = 0;
+  looked = now;
+  if (dt > 4 * LOOK_MS) return;             // it was paused
+  const next = load > .9 ? percent * .8 : load < .6 ? percent * 1.15 : percent;
+  const to = Math.max(10, Math.min(100, Math.round(next)));
+  if (to !== percent) x.cpu_percent(percent = to);
 }
 
 // Touches reach the player as far apart as the finger made them: after a hiccup
@@ -134,6 +150,8 @@ function turn() {
     underruns++;
   }
   report(now);
+  busy += performance.now() - began;
+  pace(performance.now());
   // behind: go on at once (a message, not a timer, so nothing is added)
   again(now - origin - x.guest_ms() > 1 ? 0 : STEP_MS);
 }

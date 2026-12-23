@@ -45,12 +45,14 @@ STEPS = {
 
 def wrong(player: str, package: str, later: int) -> list[str]:
     """What went wrong with everything LATER ms later"""
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         lines = [f"run {BOOT_MS[player] + later}"]
         for name, does in STEPS.items():
             lines += [*does, f"fb {folder}/{name.replace(' ', '-')}"]
-        subprocess.run([ROOT / "build/shamrock", player, f"package={package}", "time=1766430000"],
+        r = subprocess.run([ROOT / "build/shamrock", player, f"package={package}", "time=1766430000"],
                        input="\n".join(lines) + "\n", capture_output=True, text=True, check=True)
+        if "error" in r.stdout:
+            raise SystemExit(r.stdout)
         shown = {name: (Path(folder) / name.replace(" ", "-")).read_bytes()
                  [-WIDTH * (HEIGHT - STATUS_BAR) * 3:] for name in STEPS}
     return [what for what, ok in {

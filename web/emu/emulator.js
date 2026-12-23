@@ -3,7 +3,7 @@
 
 export async function createEmulator({ player, file, card, onAudio, onStatus, onExit }) {
   const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
-  let latest = null, totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0 };
+  let latest = null, totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100 };
   let started = false, ended = false, saves = [];
 
   const end = reason => {

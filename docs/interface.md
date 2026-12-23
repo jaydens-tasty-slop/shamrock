@@ -33,8 +33,9 @@ Methods:
 - `touch(id, x, y, down, at)`: panel pixels, id 0 or 1. `at`: when it happened,
   on the clock of `performance.now()` (default: now). The player gets touches as
   far apart as they happened, even if the page passes them on late.
-- `stats()`: running totals `{ instructions, guestMs, idleMs, underruns }`.
-  `idleMs` is guest time the firmware slept: instructions / (guestMs - idleMs)
+- `stats()`: running totals `{ instructions, guestMs, idleMs, underruns }`, and
+  `percent`: 100, or less while the host is too slow and the player's CPU runs
+  slower for it (its clock, sound and screen keep their pace). `idleMs` is guest time the firmware slept: instructions / (guestMs - idleMs)
   is its working speed.
 - `pause()`, `resume()`, `stop()`.
 - `saveCard()`: a promise of what was written to the card since the last call:
@@ -42,7 +43,7 @@ Methods:
 
 The module also exports `speedTest()`: how fast the CPU core runs in this
 browser, `{ arithmetic, filter, branches }` in millions of instructions a
-second, after about 6 s. The YP3 at 64 MHz needs about 56. Pause a running
+second, after about 6 s. The YP3 at 64 MHz needs about 56 (docs/cpu-core.md). Pause a running
 player first.
 
 ## Build list

@@ -35,12 +35,21 @@ static void usage(void)
     exit(2);
 }
 
+static const char CANT_WRITE[] = "can't write the file";
+
+/* A full disk shows only here. */
+static const char *closed(FILE *f)
+{
+    bool failed = ferror(f);
+    return fclose(f) || failed ? CANT_WRITE : NULL;
+}
+
 static void put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
 
-static void wav_close(void)
+static const char *wav_close(void)
 {
     if (!wav)
-        return;
+        return NULL;
     fseek(wav, 0, SEEK_SET);
     fwrite("RIFF", 4, 1, wav);
     put32(wav, 36 + wav_frames * 4);
@@ -52,8 +61,9 @@ static void wav_close(void)
     put32(wav, 0x00100004);
     fwrite("data", 4, 1, wav);
     put32(wav, wav_frames * 4);
-    fclose(wav);
+    const char *e = closed(wav);
     wav = NULL;
+    return e;
 }
 
 static void on_audio(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate)
@@ -95,7 +105,7 @@ static const char *fb(const char *name)
     FILE *f = fopen(name, "wb");
     if (!f) {
         free(px);
-        return "can't write the file";
+        return CANT_WRITE;
     }
     panel_view(p, px);
     fprintf(f, "P6 %u %u 255\n", p->width, p->height);
@@ -106,8 +116,7 @@ static const char *fb(const char *name)
         fputc(b << 3 | b >> 2, f);
     }
     free(px);
-    fclose(f);
-    return NULL;
+    return closed(f);
 }
 
 /* The card as a sparse file: only the pieces that hold something. */
@@ -116,7 +125,7 @@ static const char *write_card(const char *name)
     struct sdcard *c = s.m->card;
     FILE *f = c ? fopen(name, "wb") : NULL;
     if (!f)
-        return c ? "can't write the file" : "no card";
+        return c ? CANT_WRITE : "no card";
     for (uint32_t i = 0; i < c->blocks / (SD_CHUNK / SD_BLOCK); i++)
         if (c->chunks[i]) {
             fseeko(f, (off_t)i * SD_CHUNK, SEEK_SET);
@@ -124,7 +133,7 @@ static const char *write_card(const char *name)
         }
     fflush(f);
     bool ok = !ferror(f) && !ftruncate(fileno(f), (off_t)c->blocks * SD_BLOCK);
-    return fclose(f) || !ok ? "can't write the file" : NULL;
+    return fclose(f) || !ok ? CANT_WRITE : NULL;
 }
 
 static const char *command(char *line)
@@ -157,9 +166,11 @@ static const char *command(char *line)
         uint8_t *p = guest_ptr(s.m, at, len);
         FILE *f = p ? fopen(word[3], "wb") : NULL;
         if (!f)
-            return p ? "can't write the file" : "not in RAM or flash";
+            return p ? CANT_WRITE : "not in RAM or flash";
         fwrite(p, 1, len, f);
-        fclose(f);
+        const char *e = closed(f);
+        if (e)
+            return e;
         puts("ok");
     } else if (!strcmp(word[0], "poke") && n == 3) {
         uint32_t at = strtoul(word[1], NULL, 0);
@@ -174,11 +185,13 @@ static const char *command(char *line)
             return "not in RAM or flash";
         puts("ok");
     } else if (!strcmp(word[0], "wav") && n == 2) {
-        wav_close();
+        const char *e = wav_close();
+        if (e)
+            return e;
         if (strcmp(word[1], "-")) {
             wav = fopen(word[1], "wb");
             if (!wav)
-                return "can't write the file";
+                return CANT_WRITE;
             wav_frames = 0;
             wav_rate = 44100;
             fseek(wav, 44, SEEK_SET);
