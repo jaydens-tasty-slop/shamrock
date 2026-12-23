@@ -73,10 +73,9 @@ static inline uint8_t *guest_ptr(struct machine *m, uint32_t addr, uint32_t n)
 void machine_log(struct machine *m, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
 
-/* A player: takes the 2 MiB-style flash image (kept, not copied) and an SD
- * card image (NULL: no card). */
-struct machine *yp3_new(uint8_t *flash, uint32_t flash_size,
-                        uint8_t *card, uint32_t card_bytes);
+/* A player: takes the whole flash's image and an SD card (NULL: none), and
+ * keeps both. */
+struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 void machine_free(struct machine *m);
 /* As after a reset: RAM and registers. */
 void machine_reset(struct machine *m);

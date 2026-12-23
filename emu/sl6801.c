@@ -254,15 +254,11 @@ static void sd_dma(struct sl6801 *s)
         if (!(d[0] >> 31) || !buf || !d[1])
             break;
         for (uint32_t o = 0; o < d[1] && left; o += SD_BLOCK, left -= SD_BLOCK) {
-            uint8_t *b = s->m.card ? sdcard_block(s->m.card, s->sd_lba++) : NULL;
-            if (!b)
+            struct sdcard *c = s->m.card;
+            if (!c || !(write ? sdcard_write(c, s->sd_lba, buf + o)
+                              : sdcard_read(c, s->sd_lba, buf + o)))
                 break;
-            if (write) {
-                memcpy(b, buf + o, SD_BLOCK);
-                s->m.card->dirty = true;
-            } else {
-                memcpy(buf + o, b, SD_BLOCK);
-            }
+            s->sd_lba++;
         }
         d[0] &= 0x7fffffffu;
         memcpy(dp, d, 4);
@@ -620,7 +616,7 @@ void machine_reset(struct machine *m)
 }
 
 struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
-                          uint32_t flash_size, uint8_t *card, uint32_t card_bytes)
+                          uint32_t flash_size, struct sdcard *card)
 {
     struct sl6801 *s = calloc(1, sizeof *s);
     struct machine *m = &s->m;
@@ -645,7 +641,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->key = key;
     m->panel = panel_new(board->width, board->height, board->col_offset,
                          board->row_offset, board->normal_inverted);
-    m->card = card ? sdcard_new(card, card_bytes) : NULL;
+    m->card = card;
 
     /* The partition table's firmware entry names the board; an image of
      * our own flash range has none. */
@@ -659,7 +655,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
 void machine_free(struct machine *m)
 {
     panel_free(m->panel);
-    free(m->card);
+    sdcard_free(m->card);
     free(m->ram);
     free(m);
 }

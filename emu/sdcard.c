@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <stdlib.h>
+#include <string.h>
 #include "sdcard.h"
 
 enum { IDLE, READY, IDENT, STBY, TRAN };
@@ -8,13 +9,22 @@ enum { IDLE, READY, IDENT, STBY, TRAN };
 #define APP_CMD (1u << 5)
 #define OUT_OF_RANGE (1u << 31)
 
-struct sdcard *sdcard_new(uint8_t *data, uint32_t bytes)
+struct sdcard *sdcard_new(uint64_t bytes)
 {
     struct sdcard *c = calloc(1, sizeof *c);
-    c->data = data;
-    /* the CSD counts in 512 KiB */
-    c->blocks = bytes / SD_BLOCK / 1024 * 1024;
+    c->blocks = (uint32_t)(bytes >> 19 << 10);
+    c->chunks = calloc(c->blocks / (SD_CHUNK / SD_BLOCK), sizeof *c->chunks);
     return c;
+}
+
+void sdcard_free(struct sdcard *c)
+{
+    if (!c)
+        return;
+    for (uint32_t i = 0; i < c->blocks / (SD_CHUNK / SD_BLOCK); i++)
+        free(c->chunks[i]);
+    free(c->chunks);
+    free(c);
 }
 
 void sdcard_reset(struct sdcard *c)
@@ -23,9 +33,30 @@ void sdcard_reset(struct sdcard *c)
     c->app = false;
 }
 
-uint8_t *sdcard_block(struct sdcard *c, uint32_t lba)
+#define PER_CHUNK (SD_CHUNK / SD_BLOCK)
+
+bool sdcard_read(struct sdcard *c, uint32_t lba, uint8_t *to)
 {
-    return lba < c->blocks ? c->data + (size_t)lba * SD_BLOCK : NULL;
+    if (lba >= c->blocks)
+        return false;
+    const uint8_t *chunk = c->chunks[lba / PER_CHUNK];
+    if (chunk)
+        memcpy(to, chunk + lba % PER_CHUNK * SD_BLOCK, SD_BLOCK);
+    else
+        memset(to, 0, SD_BLOCK);
+    return true;
+}
+
+bool sdcard_write(struct sdcard *c, uint32_t lba, const uint8_t *from)
+{
+    if (lba >= c->blocks)
+        return false;
+    uint8_t **chunk = &c->chunks[lba / PER_CHUNK];
+    if (!*chunk && !(*chunk = calloc(1, SD_CHUNK)))
+        return false;
+    memcpy(*chunk + lba % PER_CHUNK * SD_BLOCK, from, SD_BLOCK);
+    c->dirty = true;
+    return true;
 }
 
 enum sd_response sdcard_command(struct sdcard *c, unsigned index, uint32_t arg,

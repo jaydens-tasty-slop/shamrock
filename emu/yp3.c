@@ -42,8 +42,7 @@ static const struct sl6801_board yp3 = {
     .adc = adc, .pad = pad, .key = key,
 };
 
-struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, uint8_t *card,
-                        uint32_t card_bytes)
+struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card)
 {
-    return sl6801_machine(sl6801_new(&yp3, flash, flash_size, card, card_bytes));
+    return sl6801_machine(sl6801_new(&yp3, flash, flash_size, card));
 }

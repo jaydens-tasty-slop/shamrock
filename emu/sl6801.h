@@ -19,7 +19,7 @@ struct sl6801_board {
     void (*key)(struct sl6801 *s, const char *name, bool down);
 };
 struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
-                          uint32_t flash_size, uint8_t *card, uint32_t card_bytes);
+                          uint32_t flash_size, struct sdcard *card);
 struct machine *sl6801_machine(struct sl6801 *s);
 /* The PMU's key input (the centre key). */
 void sl6801_pmu_key(struct sl6801 *s, bool down);
