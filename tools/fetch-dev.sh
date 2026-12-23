@@ -15,7 +15,7 @@ while read -r tag; do
     source=shamrock-dev-source-$version.tar.xz
     rm -rf "build/packages/$tag"
     gh release download "$tag" --repo "$repo" --dir "build/packages/$tag" \
-        --pattern 'shamrock-dev-yp3*.tar.xz'
+        --pattern 'shamrock-dev-yp3*.tar.xz' --pattern 'shamrock-dev-ts*.tar.xz'
     python3 tools/builds.py add --dev \
         --source "https://github.com/$repo/releases/download/$tag/$source" \
         "build/packages/$tag"/*.tar.xz
