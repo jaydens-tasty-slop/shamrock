@@ -29,28 +29,50 @@ RING = "The ring is up, down, left and right, its middle OK."
 # RING: touch and keys. file: what it opens, the first of the test music and books
 # whose path starts so. since: older builds have another plugin of that name
 TS28, YP3 = ["ts28", "yp3"], ["yp3", "ts28"]
+NEW = {"since": "2026-12-23"}
 DEMOS = {
     "clock": ("Clock", "apps/clock", TS28, {
-        "touch": "Swipe across the clock for the next look.", "keys": "Up and Down change the look.",
-        "since": "2026-12-23"}),
+        "touch": "Swipe across the clock for the next look.", "keys": "Up and Down change the look."}
+        | NEW),
     "reader": ("Reader", "apps/reader", TS28, {
         "touch": "Tap a side to turn the page.", "keys": "Left and Right turn the page.",
         "file": "Books/"}),
-    "solitaire": ("Solitaire", "games/solitaire", TS28, {"since": "2026-12-23"}),
+    "solitaire": ("Solitaire", "games/solitaire", TS28, NEW),
     "rockgpt": ("RockGPT", "apps/rockgpt", YP3, {}),
-    "rockcraft": ("RockCraft", "games/rockcraft", YP3, {}),
+    "rockcraft": ("Rockcraft", "games/rockcraft", YP3, {}),
     "rocktrack": ("RockTrack", "apps/rocktrack", TS28, {}),
     "anarch": ("Anarch", "games/anarch", YP3, {"touch": PAD}),
-    "celeste": ("Celeste", "games/celeste", YP3, {"touch": PAD}),
+    "celeste": ("Celeste Classic", "games/celeste", YP3, {"touch": PAD}),
     "microcity": ("MicroCity", "games/microcity", TS28, {}),
-    "prizmracing": ("PRIZM Racing", "games/prizmracing", YP3, {"touch": PAD}),
-    "rumblo": ("RUMBLO", "games/rumblo", YP3, {"touch": PAD}),
+    "prizmracing": ("Prizm Racing", "games/prizmracing", YP3, {"touch": PAD}),
+    "rumblo": ("Rumblo", "games/rumblo", YP3, {"touch": PAD}),
     "spout": ("Spout", "games/spout", TS28, {"touch": "Hold a finger where to fly."}),
-    "tanks": ("Tanks!", "games/tanks", YP3, {"touch": PAD}),
+    "tanks": ("Tanks", "games/tanks", YP3, {"touch": PAD}),
     "terrario": ("Terrario", "games/terrario", YP3, {"touch": PAD}),
     "raytrace": ("Raytracer", "demos/raytrace", TS28, {}),
     "jetisland": ("Jet Island", "demos/jetisland", TS28, {}),
     "rock88": ("Rock88", "demos/rock88", TS28, {}),
+    "calculator": ("Calculator", "apps/calculator", TS28, {
+        "touch": "Swipe across for the next tab."} | NEW),
+    "calendar": ("Calendar", "apps/calendar", TS28, {
+        "touch": "Tap a day, and again to open it; swipe for the next month."} | NEW),
+    "notes": ("Notes", "apps/notes", TS28, {}),
+    "metronome": ("Metronome", "apps/metronome", TS28, NEW),
+    "tuner": ("Tuner", "apps/tuner", TS28, {}),
+    "dice": ("Dice", "games/dice", TS28, NEW),
+    "dart_scorer": ("Scoreboard", "apps/dart_scorer", TS28, NEW),
+    "search": ("Find Files", "apps/search", TS28, {}),
+    "sudoku": ("Sudoku", "games/sudoku", TS28, NEW),
+    "blackjack": ("Blackjack", "games/blackjack", TS28, NEW),
+    "say_again": ("Say Again", "games/say_again", TS28, {}),
+    "checkers": ("Checkers", "bluetooth/btcheckers", TS28, {}),
+    "go": ("Go", "bluetooth/btgo", TS28, {}),
+    "broadside": ("Broadside", "bluetooth/broadside", TS28, {}),
+    "blockduel": ("Rockblox duel", "bluetooth/blockduel", TS28, {
+        "touch": "Slide to move, tap to turn, flick down to drop.",
+        "keys": "Left and Right move, Up turns, Down hurries, the middle drops."}),
+    "ribbons": ("Ribbons", "bluetooth/ribbons", TS28, {
+        "touch": "Swipe to turn.", "keys": "The ring turns."}),
 }
 
 
