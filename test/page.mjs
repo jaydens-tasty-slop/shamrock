@@ -131,13 +131,13 @@ try {
     check('no iPhone advice elsewhere', await js(`document.getElementById('install-first').hidden`));
     browser.cut['/fake/yp3.bin'] = 2.5e6;               // breaks off once, and goes on by itself
     await js(`document.getElementById('keep-one').click()`); await sleep(200); await idle(); await sleep(200);
-    check('a download that breaks off goes on where it was', browser.ranges.length === 1 && browser.ranges[0] > 0, browser.ranges);      // how much had come by then is chance
+    check('a download that breaks off goes on where it was', browser.ranges.length === 1 && browser.ranges[0] >= 1e6, browser.ranges);
     let k = await kept(); check('and is kept', k.length === 1 && k[0].includes('Quick copy · 3.5 MB'), k);
     await js(`document.getElementById('kept').scrollIntoView()`); await shot('kept');
 
     // stopped by hand, and the page closed: what came so far stays, and says so
     browser.cut['/fake/yp4.bin'] = 1.5e6; browser.ranges.length = 0;
-    await js(`document.getElementById('keep-all').click()`); await until(`document.getElementById('keep-what').textContent.includes('1.5 of')||document.getElementById('keep-what').textContent.includes('1.0 of')`, 'part of it').catch(() => {});
+    await js(`document.getElementById('keep-all').click()`); await until(`document.getElementById('keep-what').textContent.includes('1.5 of')`, 'part of it');     // 1.0 may be just short of a stored piece
     await js(`document.getElementById('keep-stop').click()`); await idle(); await sleep(200);
     k = await kept(); check('a stopped download says it is not finished', k.some(x => x.includes('YP4') && x.includes('Not finished: 1.0 of 2.2 MB') && !x.includes('Play')), k);
     await go('?fake&player=yp4'); await tap('#open-picker'); await sleep(300);

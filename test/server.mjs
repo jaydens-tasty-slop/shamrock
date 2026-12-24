@@ -30,7 +30,7 @@ export async function startServer() {
       if (cut !== undefined) {
         delete server.cut[name];
         server.sent += cut;
-        r.write(body.subarray(0, cut), () => setTimeout(() => q.socket.destroy(), 100));
+        r.write(body.subarray(0, cut), () => setTimeout(() => q.socket.destroy(), 1000));     // a busy browser needs a while to read it
         return;
       }
       server.sent += body.length;
