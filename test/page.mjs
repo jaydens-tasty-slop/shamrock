@@ -8,7 +8,7 @@ import { version } from './server.mjs';
 
 const OUT = process.argv[2] || '', PART = process.argv[3];
 if (!PART) {
-  const codes = await Promise.all(['layout', 'input', 'touch', 'picker', 'wide', 'speed', 'keep', 'offline'].map(p => new Promise(done =>
+  const codes = await Promise.all(['layout', 'input', 'touch', 'picker', 'wide', 'real', 'speed', 'keep', 'offline'].map(p => new Promise(done =>
     spawn(process.execPath, [import.meta.filename, OUT, p], { stdio: 'inherit' }).on('exit', done))));
   process.exit(codes.some(c => c) ? 1 : 0);
 }
@@ -230,6 +230,50 @@ try {
       await go('?fake&player=yp4'); check('and it stays so', !await js(`document.getElementById('corners').checked`));
     }
   }
+  }
+  if (PART === 'real') {
+  // The screens at their real size; an iPhone 12 has 460 pixels an inch, 3 to a CSS pixel.
+  const SIZES = { yp3: [128, 160, 1.8], 'yp3-t28m': [240, 320, 2.8], yp4: [240, 296, 2.01], m7: [128, 160, 1.8], ts17: [128, 160, 1.8], ts28: [240, 320, 2.5] };
+  const device = async (iPhone, width, height, dpr, screenWidth = width, screenHeight = height) => {
+    await cdp('Emulation.setUserAgentOverride', { userAgent: iPhone ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' : 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0' });
+    await size(width, height, dpr, true);
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: true, screenWidth, screenHeight }); };
+  const is = async () => js(`(()=>{const r=document.getElementById('screen').getBoundingClientRect(),a=document.documentElement;return {w:r.width,h:r.height,scroll:a.scrollHeight>innerHeight||a.scrollWidth>innerWidth,controls:innerHeight-document.getElementById('controls').getBoundingClientRect().bottom,note:!document.getElementById('size-note').hidden}})()`);
+  const wants = (p, perInch) => SIZES[p].slice(0, 2).map(v => v * SIZES[p][2] * perInch / Math.hypot(SIZES[p][0], SIZES[p][1]));
+  const right = (g, p, perInch) => { const [w, h] = wants(p, perInch); return Math.abs(g.w - w) < .5 && Math.abs(g.h - h) < .5; };
+  await device(true, 390, 844, 3); await go('?fake&player=yp3-t28m');
+  await js(`document.getElementById('open-picker').click();document.getElementById('real-size').scrollIntoView({block:'center'})`); await sleep(100); await tap('#real-size'); await shot('real-picker');
+  check('an iPhone needs no card', await js(`document.getElementById('real-size').checked && !document.getElementById('card-dialog').open`));
+  for (const p of Object.keys(SIZES)) {
+    await go('?fake&player=' + p); await sleep(200); const g = await is();
+    check(`${p}: ${g.w.toFixed(0)} by ${g.h.toFixed(0)} CSS pixels, kept over a visit`, right(g, p, 460 / 3) && !g.scroll && g.controls >= 0 && !g.note, [g, wants(p, 460 / 3)]);
+    await tap('#start'); await sleep(500); await shot('real-' + p);
+  }
+  await go('?fake&player=ts28'); await tap('#start'); await sleep(500); await js(spy);
+  await touch('touchStart', await at('#screen', 200.5 / 240, 300.5 / 320)); await sleep(60); await touch('touchEnd');
+  const log_ = await log(); check('a finger is where it points', log_.startsWith('t0:200,300'), log_);
+  await device(true, 339, 734, 3, 390, 844); await go('?fake&player=yp4'); await sleep(200);
+  check('a page shown at 115% has it smaller', right(await is(), 'yp4', 460 / 3 / (390 / 339)), await is());
+  await device(true, 844, 390, 3, 390, 844); await go('?fake&player=yp3-t28m'); await sleep(200); const wide = await is();
+  check('it says where there is no room', wide.note && wide.w < wants('yp3-t28m', 460 / 3)[0], wide); await shot('real-no-room');
+
+  await js('localStorage.clear()'); await device(false, 412, 915, 2.625); await go('?fake&player=yp4'); await sleep(200); const before = await is();
+  const click = id => js(`document.getElementById('${id}').click()`), open = () => js(`document.getElementById('card-dialog').open`);
+  await click('real-size'); await sleep(100); check('another display asks for a card', await open()); await shot('real-card');
+  await js(`document.querySelector('#card-dialog [data-answer=""]').click()`); await sleep(100);
+  check('and stays as it was without', !await open() && !await js(`document.getElementById('real-size').checked`) && (await is()).w === before.w);
+  await click('real-size'); await sleep(100);
+  const card = () => js(`(()=>{const r=document.getElementById('card-outline').getBoundingClientRect();return {w:r.width,h:r.height,x:r.x,y:r.y}})()`);
+  const first = await card(), low = { x: 206, y: first.y + first.h - 4 };
+  await touch('touchStart', low); for (const d of [20, 40, 60]) await touch('touchMove', { x: low.x, y: low.y + d }); await touch('touchEnd');
+  const larger = await card();
+  check('the outline follows the finger, in the card\'s shape', Math.abs(larger.y + larger.h - first.y - first.h - 60) < 1 && Math.abs(larger.h / larger.w - 85.6 / 53.98) < .02, [first, larger]);
+  await click('card-smaller'); await click('card-larger');
+  await js(`document.querySelector('#card-dialog [data-answer="fits"]').click()`); await sleep(100);
+  const perInch = larger.h / (85.6 / 25.4), fitted = await is();
+  check('the screen has the size the card gave', right(fitted, 'yp4', perInch), [fitted, perInch]);
+  await go('?fake&player=yp4'); await sleep(200); check('and keeps it', right(await is(), 'yp4', perInch));
+  await click('real-size'); await sleep(50); check('off again: as before', (await is()).w === before.w);
   }
   check('no errors in the console', !errors.length, errors);
 } catch (e) { browser.failed++; console.log('FAIL', e, errors); }

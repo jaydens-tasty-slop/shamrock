@@ -43,6 +43,10 @@ connection* in its list keeps builds, one or every player's newest, until you de
 iPhone add it to the Home Screen first (Share, Add to Home Screen) and keep them there; what
 Safari keeps isn't shared with it. The same place adds test music and books to the players' cards.
 
+*Real size*, in the same list, draws the screen as large as it is on the player, to see what is
+too small for a finger. The page knows the iPhones; on anything else a bank card tells it the
+display's size. The diagonals are in `web/players.js`, some of them guesses.
+
 It contains no manufacturer's firmware and no boot ROM. It starts the Rockbox
 image the way the boot loader would, and models only the hardware Rockbox's
 own open drivers use.

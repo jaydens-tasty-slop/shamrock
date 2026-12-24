@@ -2,6 +2,7 @@ import { PLAYERS } from './players.js';
 import { goOffline, outdated } from './offline.js';
 import { take, shelf } from './shelf.js';
 import { asBuild, extrasOn, setUpKeeping, showKeeping, withKept } from './keep.js';
+import { realScale, setUpRealSize } from './real-size.js';
 import { openSpeedTest } from './speed-test.js';
 import { CardKeeper, cardName, loadCard } from './card.js';
 
@@ -32,7 +33,8 @@ let emu = null, keeper = null, starting = false, paused = false;
 // device pixels square, so an iPhone (3 per CSS pixel) gets more sizes to
 // choose from than 1x, 2x, 3x.
 function fitScreen() {
-  const { width, height } = PLAYERS[current.playerId].screen, dpr = window.devicePixelRatio || 1;
+  $('size-note').hidden = true;
+  const { width, height, inches } = PLAYERS[current.playerId].screen, dpr = window.devicePixelRatio || 1;
   const player = $('player'), box = player.getBoundingClientRect(), css = getComputedStyle(player);
   const desktop = matchMedia('(min-width: 700px) and (min-height: 600px)').matches;
   const row = css.flexDirection === 'row', controls = $('controls').getBoundingClientRect();
@@ -47,7 +49,10 @@ function fitScreen() {
     w = box.width - 8 - beside;
     h = box.height - (row ? 16 : below + (strips ? 68 : 24));
   }
-  const k = Math.max(1, Math.floor(Math.min(w * dpr / width, h * dpr / height)));
+  const real = EMBED || DEMO ? 0 : realScale({ width, height, inches }) * dpr, room = Math.min(w * dpr / width, h * dpr / height);
+  $('size-note').hidden = real <= room;
+  const k = real && real <= room ? real : Math.max(1, Math.floor(room));
+  canvas.classList.toggle('smooth', !Number.isInteger(k));
   canvas.style.width = `${width * k / dpr}px`;
   canvas.style.height = `${height * k / dpr}px`;
   scale = k / dpr;
@@ -577,6 +582,8 @@ function choose(next, { push = true } = {}) {
   $('dev-note').hidden = !notes.length;
   $('dev-note').textContent = notes.join('. ');
   $('help').textContent = p.help;
+  $('size-note').textContent = `Not the real size: the ${p.title}'s screen doesn't fit here.`;
+  $('real-inches').textContent = `The ${p.title}'s is ${p.screen.inches} inches, corner to corner${p.screen.guess ? ', a guess' : ''}.`;
   showRunning(false); $('speed').textContent = '';
   document.body.style.setProperty('--body', p.body.color);
   document.body.style.setProperty('--edge', p.body.edge);
@@ -680,6 +687,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) setPa
 addEventListener('blur', releaseAll);
 addEventListener('pagehide', () => setPaused(true));
 addEventListener('resize', () => current && fitScreen());
+setUpRealSize(() => current && fitScreen());
 
 // What the page shows first: the address's build, the last one, or the newest release
 function pickFirst() {
