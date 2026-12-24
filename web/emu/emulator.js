@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The page's side of the emulator (docs/interface.md): everything happens in worker.js.
 
-export async function createEmulator({ player, file, extras, card, onAudio, onStatus, onExit }) {
+export async function createEmulator({ player, file, extras, open, card, onAudio, onStatus, onExit }) {
   const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
   let latest = null, totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100 };
   let started = false, ended = false, saves = [];
@@ -36,7 +36,7 @@ export async function createEmulator({ player, file, extras, card, onAudio, onSt
         case 'card': saves.shift()?.(m.changes); break;
       }
     };
-    worker.postMessage({ type: 'start', player, file, extras, card,
+    worker.postMessage({ type: 'start', player, file, extras, open, card,
       // the player's clock shows local time
       epoch: Math.floor(Date.now() / 1000) - new Date().getTimezoneOffset() * 60 },
       [file.once && file.bytes.buffer, extras?.bytes.buffer].filter(Boolean));     // moved, not copied: they are large

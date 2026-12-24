@@ -7,6 +7,9 @@ import { CardKeeper, cardName, loadCard } from './card.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+// ?embed: the player and its keys alone, for a frame in another page.
+const EMBED = params.has('embed');
+document.body.classList.toggle('embed', EMBED);
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
 // ?fake: the test picture, whatever is installed.
 const EMULATOR = params.has('fake') ? './fake/emulator.js' : './emu/emulator.js';
@@ -16,7 +19,7 @@ const LIST = new URL(params.has('fake') ? 'fake/builds.json' : 'builds.json', lo
 
 let builds = [];
 let extras = null;      // test music and books, from the list
-let current = null;     // { playerId, build?, full?, file? }
+let current = null;     // { playerId, build?, full?, file?, open? }
 let emu = null, keeper = null, starting = false, paused = false;
 
 // ---- Screen ----------------------------------------------------------------
@@ -94,7 +97,7 @@ for (const id of ['speed-test', 'picker-speed-test']) $(id).addEventListener('cl
   openSpeedTest(speedTest);
 });
 // The speed takes the place of the test's button while a player runs.
-const showRunning = on => { $('pause').hidden = !on; $('speed-test').hidden = on; };
+const showRunning = on => { $('pause').hidden = !on; $('speed-test').hidden = on; document.body.classList.toggle('on', on); };
 
 // ---- Speed -----------------------------------------------------------------
 
@@ -380,7 +383,7 @@ player.addEventListener('touchstart', e => { if (e.target === player && e.cancel
 // Safari ignores maximum-scale and some of touch-action: stop its pinch,
 // double-tap zoom and rubber-banding by hand. The picker still scrolls.
 for (const t of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
-document.addEventListener('touchmove', e => { if (!e.target.closest?.('dialog') || e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if ((!EMBED || emu) && (!e.target.closest?.('dialog') || e.touches.length > 1)) e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', e => { if (!e.target.closest?.('dialog')) e.preventDefault(); });
 
 // ---- Starting and stopping -------------------------------------------------
@@ -437,20 +440,23 @@ async function start() {
     await letGo;                // the last player's card is still being saved
     const more = await wantedExtras(live);
     if (!live()) return;
-    const name = await cardName(job.playerId, file.bytes, more && extras.sha256);
-    const card = await loadCard(name).catch(e => { console.warn('No kept card:', e); return null; });
+    // a plugin opened by a link gets a new card each time
+    const name = job.open ? null : await cardName(job.playerId, file.bytes, more && extras.sha256);
+    const card = name && await loadCard(name).catch(e => { console.warn('No kept card:', e); return null; });
     const { createEmulator } = await import(EMULATOR);
     const e = await createEmulator({
-      player: job.playerId, file, card, extras: more,
+      player: job.playerId, file, card, extras: more, open: job.open,
       onAudio: (s, r) => live() && !paused && onAudio(s, r),
       onStatus: s => live() && !emu && overlay('Loading', s.stage, { progress: s.progress ?? 0 }),
       onExit: ({ reason }) => live() && ended(reason),
     });
     if (!live()) { e.stop(); return; }
     emu = e;
-    const k = await CardKeeper.start(name, e, why => { if (live()) note(why); });
-    if (emu !== e) { k.stop({ keep: false }); return; }     // it was stopped meanwhile
-    keeper = k;
+    if (name) {
+      const k = await CardKeeper.start(name, e, why => { if (live()) note(why); });
+      if (emu !== e) { k.stop({ keep: false }); return; }     // it was stopped meanwhile
+      keeper = k;
+    }
     showRunning(true);
     overlay(null);
     if (document.hidden) setPaused(true);
@@ -650,7 +656,7 @@ addEventListener('resize', () => current && fitScreen());
 
 // ---- Go --------------------------------------------------------------------
 
-await goOffline();
+if (!EMBED) await goOffline();
 self.caches?.delete('builds').catch(() => {});         // where builds were before shelf.js
 let listError = '';
 try {
@@ -668,16 +674,17 @@ setUpKeeping({ list: LIST, builds: () => builds, current: () => current, extras:
 // A start without an address of its own goes on with the last build.
 let last = '';
 try { last = localStorage.getItem(LAST) ?? ''; } catch { /* the first one, then */ }
-if (!params.has('build') && !params.has('player') && last)
+if (!EMBED && !params.has('build') && !params.has('player') && last)
   for (const [k, v] of new URLSearchParams(last)) if (['build', 'player', 'full'].includes(k)) params.set(k, v);
 const fromLast = !new URLSearchParams(location.search).has('build');
 
-const wanted = builds.find(b => b.id === params.get('build'));
 let playerId = params.get('player');
+const wanted = builds.find(b => params.get('build') === 'latest' ? !playerId || b.files[playerId] : b.id === params.get('build'));
+const open = /^[\w-]+(\/[\w-]+)+$/.exec(params.get('open') ?? '')?.[0];      // a plugin, as apps/clock
 if (!Object.hasOwn(PLAYERS, playerId ?? '')) playerId = wanted ? Object.keys(wanted.files)[0] : 'yp3';
 const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : builds.find(b => b.kind === 'release' && b.files[playerId]) ?? builds.find(b => b.files[playerId]);
 const missing = params.get('build') && !wanted && !fromLast;
-choose({ playerId, build: missing ? undefined : build, full: params.has('full') }, { push: false });
+choose({ playerId, build: missing ? undefined : build, full: params.has('full'), open }, { push: false });
 if (listError) overlay('No list of builds', listError, { error: true });
 else if (missing) overlay('That build is gone', 'Only the newest dev builds are kept. Tap to pick another.', { error: true });
 else if (sessionStorage.getItem(UPDATED)) overlay('Updated. Tap again to start', $('start-sub').textContent);

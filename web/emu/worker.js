@@ -49,7 +49,7 @@ function addExtras({ bytes: all, files }) {
   }
 }
 
-async function start({ player, file, extras, card, epoch }) {
+async function start({ player, file, extras, open, card, epoch }) {
   status('Starting', 0);
   x = (await load()).instance.exports;
   x._initialize?.();
@@ -64,6 +64,7 @@ async function start({ player, file, extras, card, epoch }) {
   }
   x.shamrock_dealloc(p);
   if (extras) addExtras(extras);
+  if (open) check(withText(open, x.load_open));
   check(withText(player, name => x.start(name, epoch)));
   if (card) restoreCard(card);
   postMessage({ type: 'ready' });

@@ -5,7 +5,7 @@ itself (wasm, worker). The page never sees which CPU core is inside. The CPU
 runs in a worker; the calls below are for the page's main thread.
 
 ```js
-const emu = await createEmulator({ player, file: { name, bytes, once }, extras, card,
+const emu = await createEmulator({ player, file: { name, bytes, once }, extras, open, card,
                                    onAudio, onStatus, onExit });
 ```
 
@@ -17,6 +17,8 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
   `bytes` holding them one after the other. A file is left out if the card lacks the file it
   `needs` (a book without Reader), a `model` if the card has it already. A card with extras
   is another card: keep what `saveCard()` gives apart.
+- `open`: null, or a plugin of the build that the player starts with, as `"apps/clock"`. It
+  is set up on the card, so don't keep that card.
 - `card`: what `saveCard()` returned earlier for the same file, all of it, the
   newest of each `index`; or null for a fresh card: the build's own card files.
   The same file always unpacks to the same card.
@@ -51,6 +53,16 @@ The module also exports `speedTest()`: how fast the CPU core runs in this
 browser, `{ arithmetic, filter, branches }` in millions of instructions a
 second, after about 6 s. The YP3 at 64 MHz needs about 56 (docs/cpu-core.md). Pause a running
 player first.
+
+## Links
+
+- `?build=ID&player=PLAYER`: that build. `build=latest`: the player's newest, a dev build or
+  a release. `&full`: with everything, not the quick copy.
+- `&open=apps/clock`: the player starts with that plugin, by its path under
+  `/.rockbox/rocks` without `.rock`; quitting it leads to the main menu. The card is new each
+  time. It works with every build that has the plugin; without it the page says so.
+- `&embed`: the player and its keys alone, for an `<iframe>` in any site's page. 340 x 600
+  pixels hold every player. Nothing but the page and the build list is loaded before the tap.
 
 ## Build list
 

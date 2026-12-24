@@ -240,6 +240,35 @@ const char *package_add(struct package_reader *r, const char *path, const uint8_
 
 bool package_has(struct package_reader *r, const char *path) { return fat32_has(r->fat, path); }
 
+/* As a person sets it up: Start Screen is Plugin (settings; in fixed.cfg, as a
+ * new card without config.cfg gets the default theme), the plugin chosen for it
+ * is in plugin.dat (open_plugin.h), and the welcome screen was seen. */
+const char *package_open(struct package_reader *r, const char *plugin)
+{
+    enum { NAME = 33, PATH = 261, ENTRY = 568 };        /* struct open_plugin_entry_t */
+    enum { AT_LANG = 4, AT_CHECK = 8, AT_NAME = 12, AT_PATH = AT_NAME + NAME,
+           AT_PARAM = AT_PATH + PATH };
+    static const char setting[] = "start in screen: plugin\n";
+    static char error[128];
+    uint8_t entry[ENTRY] = { 0xc5, 0x9d, 0x1c, 0x81 };  /* the hash of no name: any start */
+    const uint32_t check = (ENTRY << 16) + AT_LANG + AT_CHECK + AT_NAME + AT_PATH + AT_PARAM;
+    char *path = (char *)entry + AT_PATH;
+    const char *name = strrchr(plugin, '/');
+    if (r->error)
+        return r->error;
+    if (snprintf(path, PATH, "/.rockbox/rocks/%s.rock", plugin) >= PATH || !package_has(r, path)) {
+        snprintf(error, sizeof error, "This build has no plugin %s.", plugin);
+        return r->error = error;
+    }
+    memset(entry + AT_LANG, 0xff, 4);                   /* no language entry: every build's */
+    memcpy(entry + AT_CHECK, &check, sizeof check);
+    snprintf((char *)entry + AT_NAME, NAME, "%s", name ? name + 1 : plugin);
+    package_add(r, "/.rockbox/rocks/plugin.dat", entry, sizeof entry);
+    package_add(r, "/.rockbox/rocks/apps/welcome.seen", (const uint8_t *)r->p.version,
+                strlen(r->p.version));
+    return package_add(r, "/.rockbox/fixed.cfg", (const uint8_t *)setting, sizeof setting - 1);
+}
+
 const char *package_end(struct package_reader *r, struct package *out)
 {
     const char *error = r->error;
