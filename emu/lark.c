@@ -357,11 +357,16 @@ static bool dma_write(struct lark *l, uint32_t a, uint32_t v)
 #define LCD_PENDING 0x40064048u
 #define LCD_GO      (1u << 31)
 #define LCD_DONE    (1u << 2)
+#define LCD_FROM_DMA (1u << 30)         /* the bus takes pixels, whatever its mode says */
 enum { LCD_COMMAND = 0x02, LCD_PARAM = 0x12, LCD_PIXEL = 0x30 };
 
 static void lcd_data(struct lark *l, uint32_t v)
 {
     uint8_t b[2] = { v >> 8, v };
+    if (R(l, LCD_CPU_CTL) & LCD_FROM_DMA) {     /* measured: a command goes out as a pixel */
+        panel_data(l->m.panel, b, 2);
+        return;
+    }
     switch (R(l, LCD_CPU_CTL) & 0x3e) {
     case LCD_COMMAND: panel_command(l->m.panel, v); break;
     case LCD_PARAM:
