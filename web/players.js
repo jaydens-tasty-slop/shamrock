@@ -86,7 +86,7 @@ export const PLAYERS = {
   'd30': {
     title: 'D30',
     status: 'in development, not released',
-    screen: { width: 240, height: 296 },
+    screen: { width: 240, height: 296, inches: 2, guess: true },
     touch: true,
     body: { color: '#26262c', edge: '#55555f', radius: 22 },
     keys: [
