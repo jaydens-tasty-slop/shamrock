@@ -191,21 +191,36 @@ static const char *fb(const char *name)
     return closed(f);
 }
 
-/* The card as a sparse file: only the pieces that hold something. */
+/* The card as a sparse file: only the pieces that hold something. In a file
+ * that is there already only those that changed are written: most of a card
+ * stays as it was from one run to the next. */
 static const char *write_card(const char *name)
 {
+    static uint8_t there[SD_CHUNK];
+    static const uint8_t zeros[SD_CHUNK];
     struct sdcard *c = s.m->card;
-    FILE *f = c ? fopen(name, "wb") : NULL;
-    if (!f)
-        return c ? CANT_WRITE : "no card";
-    for (uint32_t i = 0; i < c->blocks / (SD_CHUNK / SD_BLOCK); i++)
-        if (c->chunks[i]) {
-            fseeko(f, (off_t)i * SD_CHUNK, SEEK_SET);
-            fwrite(c->chunks[i], 1, SD_CHUNK, f);
-        }
-    fflush(f);
-    bool ok = !ferror(f) && !ftruncate(fileno(f), (off_t)c->blocks * SD_BLOCK);
-    return fclose(f) || !ok ? CANT_WRITE : NULL;
+    if (!c)
+        return "no card";
+    int f = open(name, O_RDWR | O_CREAT, 0666);
+    if (f < 0)
+        return CANT_WRITE;
+    const off_t size = (off_t)c->blocks * SD_BLOCK;
+    bool ok = !ftruncate(f, size);
+    off_t data = lseek(f, 0, SEEK_DATA);        /* the file's next piece, or -1 */
+    for (off_t at = 0; ok && at < size; at += SD_CHUNK) {
+        const uint8_t *now = c->chunks[at / SD_CHUNK];
+        if (data >= 0 && data < at)
+            data = lseek(f, at, SEEK_DATA);
+        const bool old = data >= 0 && data < at + SD_CHUNK;
+        if (!now && !old)
+            continue;
+        if (!now)
+            now = zeros;
+        if (old && pread(f, there, SD_CHUNK, at) == SD_CHUNK && !memcmp(there, now, SD_CHUNK))
+            continue;
+        ok = pwrite(f, now, SD_CHUNK, at) == SD_CHUNK;
+    }
+    return close(f) || !ok ? CANT_WRITE : NULL;
 }
 
 static const char *const NO_COMMAND = "unknown command or wrong number of words";
