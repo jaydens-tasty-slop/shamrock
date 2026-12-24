@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BOOT_MS = 20000
-PLUGINS = "apps/clock", "games/2048"
+PLUGINS = "apps/clock", "games/2048", "games/sgt_puzzles/"
 
 
 def shown(player: str, package: str, folder: str, plugin: str) -> bytes:

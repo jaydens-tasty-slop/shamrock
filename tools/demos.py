@@ -25,7 +25,7 @@ TOUCH = {"ts28", "yp3-t28m"}
 PAD = "The pad is on the screen."
 RING = "The ring is up, down, left and right, its middle OK."
 
-# name: title, plugin, players in order, and where it says more than "tap" and
+# name: title, plugin (or a folder of them, with a / at its end), players in order, and where it says more than "tap" and
 # RING: touch and keys. file: what it opens, the first of the test music and books
 # whose path starts so. since: older builds have another plugin of that name
 TS28, YP3 = ["ts28", "yp3"], ["yp3", "ts28"]
@@ -73,13 +73,18 @@ DEMOS = {
         "keys": "Left and Right move, Up turns, Down hurries, the middle drops."}),
     "ribbons": ("Ribbons", "bluetooth/ribbons", TS28, {
         "touch": "Swipe to turn.", "keys": "The ring turns."}),
+    "periodic_table": ("Periodic Table", "apps/periodic_table", TS28, NEW),
+    "rockpaint": ("Rockpaint", "apps/rockpaint", ["ts28"], {}),     # the page shows it by touch
+    "puzzles": ("Puzzles", "games/sgt_puzzles/", TS28, {}),
 }
 
 
 def rocks(package: Path) -> set[str]:
+    """Its plugins, and their folders with a / at the end"""
     with tarfile.open(package) as t:
-        return {n.split(".rockbox/rocks/", 1)[1].removesuffix(".rock") for n in t.getnames()
-                if ".rockbox/rocks/" in n and n.endswith(".rock")}
+        plugins = {n.split(".rockbox/rocks/", 1)[1].removesuffix(".rock") for n in t.getnames()
+                   if ".rockbox/rocks/" in n and n.endswith(".rock")}
+    return plugins | {p[:p.rindex("/") + 1] for p in plugins if "/" in p}
 
 
 def card_file(name: str, start: str, extras: dict) -> dict:

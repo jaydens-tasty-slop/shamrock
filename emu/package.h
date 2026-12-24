@@ -23,7 +23,8 @@ const char *package_feed(struct package_reader *r, const uint8_t *data, size_t n
 const char *package_add(struct package_reader *r, const char *path, const uint8_t *data,
                         size_t n);
 bool package_has(struct package_reader *r, const char *path);
-/* The player starts with that plugin ("apps/clock") in place of its main menu,
+/* The player starts with that plugin ("apps/clock"), or with the
+ * file browser in that folder of them ("games/sgt_puzzles/"), in place of its main menu,
  * after all of the package. file: what it opens, by its path on the card, or "". */
 const char *package_open(struct package_reader *r, const char *plugin, const char *file);
 /* Finishes the card and hands everything over; the reader is gone. */

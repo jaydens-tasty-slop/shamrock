@@ -18,7 +18,7 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
   `needs` (a book without Reader), a `model` if the card has it already. A card with extras
   is another card: keep what `saveCard()` gives apart.
 - `open`: null, or what the player starts with: `{ plugin, file }`, a plugin of the build as
-  `"apps/clock"` and, if it opens one, a file by its path on the card. It is set up on the card, so don't keep that card.
+  `"apps/clock"` (or a folder of them, `"games/sgt_puzzles/"`) and, if it opens one, a file by its path on the card. It is set up on the card, so don't keep that card.
 - `card`: what `saveCard()` returned earlier for the same file, all of it, the
   newest of each `index`; or null for a fresh card: the build's own card files.
   The same file always unpacks to the same card.
@@ -59,7 +59,8 @@ player first.
 - `?build=ID&player=PLAYER`: that build. `build=latest`: the player's newest, a dev build or
   a release. `&full`: with everything, not the quick copy.
 - `&open=apps/clock`: the player starts with that plugin, by its path under
-  `/.rockbox/rocks` without `.rock`; quitting it leads to the main menu. The card is new each
+  `/.rockbox/rocks` without `.rock`, or in that folder with a `/` at the end
+  (`games/sgt_puzzles/`); quitting it leads to the main menu. The card is new each
   time. It works with every build that has the plugin; without it the page says so.
 - `&embed`: the player and its keys alone, for an `<iframe>` in any site's page. 340 x 600
   pixels hold every player. Nothing but the page and the build list is loaded before the tap.
@@ -89,8 +90,9 @@ download counts only if it matches. `extras`, beside `builds`: test music and bo
 file (`tools/builds.py extras`), `{ url, size, sha256, credits, files }`.
 
 A dev build is `tools/dev_build.py`'s, published by `tools/publish_dev.sh` as a
-prerelease of this repository with the archive of its exact source. The site
-takes the newest 3 (`tools/fetch-dev.sh`).
+prerelease of this repository with the archive of its exact source. The newest
+two stay, and an older one with a player's last package (`tools/dev_releases.sh`);
+the site takes those (`tools/fetch-dev.sh`).
 
 ## Without a connection
 

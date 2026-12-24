@@ -80,7 +80,7 @@ def main() -> None:
         (_, before, after), state = player.run(
             name, [("file", "/song.mp3"), ("file", f"/{name}")],
             [*player.item(0), "run 4000", *back, "run 500", *player.item(0), "run 800", "fb",
-             *player.item(1), "run 45000", f"wav {sound}", "run 2000", "wav -", "fb"],
+             *player.item(1), "run 60000", f"wav {sound}", "run 2000", "wav -", "fb"],
             {"song.mp3": song, name: path})
         heard = read(sound)
         sound.unlink()

@@ -10,7 +10,8 @@ web/builds/ (docs/interface.md).
 Packages of one version (their MANIFEST's) are one build. A dev build
 (tools/dev_build.py) needs the address of its exact source; its branch and
 commit are in its MANIFEST. The page starts with a small copy of each package (tools/slim.py) and
-offers the full one. Only the newest DEV_KEEP dev builds stay."""
+offers the full one. The newest DEV_KEEP dev builds stay, and
+an older one with a player's last package."""
 
 import argparse
 import datetime
@@ -24,7 +25,7 @@ from slim import slim
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 LIST = WEB / "builds.json"
-DEV_KEEP = 10
+DEV_KEEP = 2
 T28M = "yp3-t28m"
 RELEASES = "https://github.com/jaydens-tasty-slop/rockbox/releases/tag/"
 
@@ -62,7 +63,11 @@ def load() -> list[dict]:
 
 
 def save(builds: list[dict]) -> None:
-    dev = [b for b in builds if b["kind"] == "dev"][DEV_KEEP:]
+    dev, players = list[dict](), set[str]()
+    for i, b in enumerate(b for b in builds if b["kind"] == "dev"):
+        if i >= DEV_KEEP and players.issuperset(b["files"]):
+            dev.append(b)
+        players.update(b["files"])
     builds = [b for b in builds if b not in dev]
     LIST.write_text(json.dumps(read() | {"builds": builds}, indent=1) + "\n")
     for b in dev:

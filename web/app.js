@@ -685,7 +685,7 @@ addEventListener('resize', () => current && fitScreen());
 function pickFirst() {
   let playerId = params.get('player');
   const wanted = builds.find(b => params.get('build') === 'latest' ? !playerId || b.files[playerId] : b.id === params.get('build'));
-  const open = /^[\w-]+(\/[\w-]+)+$/.exec(params.get('open') ?? '')?.[0];      // a plugin, as apps/clock
+  const open = /^[\w-]+(\/[\w-]+)+\/?$/.exec(params.get('open') ?? '')?.[0];      // a plugin, as apps/clock
   if (!Object.hasOwn(PLAYERS, playerId ?? '')) playerId = wanted ? Object.keys(wanted.files)[0] : 'yp3';
   const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : builds.find(b => b.kind === 'release' && b.files[playerId]) ?? builds.find(b => b.files[playerId]);
   const missing = params.get('build') && !wanted && !fromLast;

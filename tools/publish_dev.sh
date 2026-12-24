@@ -3,10 +3,9 @@
 # Publishes a dev build (tools/dev_build.py) as a prerelease of this repository,
 # the package with the archive of its exact source, and has the site take it up:
 # tools/publish_dev.sh VERSION [--yes]. Without --yes it only says what it would
-# do. The prereleases past the newest KEEP go, with their tags.
+# do. The prereleases that tools/dev_releases.sh calls old go, with their tags.
 set -eu
 cd "$(dirname "$0")/.."
-KEEP=10
 repo=jaydens-tasty-slop/shamrock
 version=$1
 dir=build/dev/$version
@@ -31,9 +30,7 @@ $do gh release create "dev-$version" "$@" "$source" --repo "$repo" --prerelease 
     --title "Emulator only, don't flash: $version" \
     --notes "Rockbox dev build for https://jaydens-tasty-slop.github.io/shamrock/, not for a player: don't flash it.
 Branch $(of branch), commit $(of commit). $(basename "$source") is its exact source."
-gh release list --repo "$repo" --limit 200 --json tagName,isPrerelease,createdAt,publishedAt \
-    --jq '[.[] | select(.isPrerelease and (.tagName | startswith("dev-")))]
-          | sort_by(.publishedAt) | reverse | .['$KEEP':][].tagName' |
+tools/dev_releases.sh old |
 while read -r tag; do
     $do gh release delete "$tag" --repo "$repo" --cleanup-tag --yes
 done

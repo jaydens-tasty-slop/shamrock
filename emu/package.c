@@ -249,26 +249,34 @@ const char *package_open(struct package_reader *r, const char *plugin, const cha
     enum { NAME = 33, PATH = 261, ENTRY = 568 };        /* struct open_plugin_entry_t */
     enum { AT_LANG = 4, AT_CHECK = 8, AT_NAME = 12, AT_PATH = AT_NAME + NAME,
            AT_PARAM = AT_PATH + PATH };
-    static const char setting[] = "start in screen: plugin\nbacklight timeout: on\n";
+    static const char light[] = "backlight timeout: on\nstart in screen: ";
     static char error[128];
+    char setting[ENTRY + 64];
     uint8_t entry[ENTRY] = { 0xc5, 0x9d, 0x1c, 0x81 };  /* the hash of no name: any start */
     const uint32_t check = (ENTRY << 16) + AT_LANG + AT_CHECK + AT_NAME + AT_PATH + AT_PARAM;
     char *path = (char *)entry + AT_PATH;
     const char *name = strrchr(plugin, '/');
     if (r->error)
         return r->error;
-    if (snprintf(path, PATH, "/.rockbox/rocks/%s.rock", plugin) >= PATH || !package_has(r, path)) {
+    const bool folder = name && !name[1];
+    if (snprintf(path, PATH, "/.rockbox/rocks/%s%s", plugin, folder ? "" : ".rock") >= PATH ||
+        !package_has(r, path)) {
         snprintf(error, sizeof error, "This build has no plugin %s.", plugin);
         return r->error = error;
     }
+    package_add(r, "/.rockbox/rocks/apps/welcome.seen", (const uint8_t *)r->p.version,
+                strlen(r->p.version));
+    if (folder) {
+        snprintf(setting, sizeof setting, "%sfiles\nstart directory: %s\n", light, path);
+        return package_add(r, "/.rockbox/fixed.cfg", (const uint8_t *)setting, strlen(setting));
+    }
+    snprintf(setting, sizeof setting, "%splugin\n", light);
     snprintf((char *)entry + AT_PARAM, ENTRY - AT_PARAM, "%s", file);
     memset(entry + AT_LANG, 0xff, 4);                   /* no language entry: every build's */
     memcpy(entry + AT_CHECK, &check, sizeof check);
     snprintf((char *)entry + AT_NAME, NAME, "%s", name ? name + 1 : plugin);
     package_add(r, "/.rockbox/rocks/plugin.dat", entry, sizeof entry);
-    package_add(r, "/.rockbox/rocks/apps/welcome.seen", (const uint8_t *)r->p.version,
-                strlen(r->p.version));
-    return package_add(r, "/.rockbox/fixed.cfg", (const uint8_t *)setting, sizeof setting - 1);
+    return package_add(r, "/.rockbox/fixed.cfg", (const uint8_t *)setting, strlen(setting));
 }
 
 const char *package_end(struct package_reader *r, struct package *out)

@@ -34,7 +34,7 @@ static void usage(void)
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "time: the player's clock at the start, seconds since 1970, local.\n"
         "open: the package's player starts with that plugin, for example apps/clock,\n"
-        "  and it with that file.\n"
+        "  and it with that file; games/sgt_puzzles/: with that folder.\n"
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
         "usbip: the USB cable leads to a PC there, 127.0.0.1:PORT (docs/usb.md).\n"
         "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
