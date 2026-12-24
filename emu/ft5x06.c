@@ -80,7 +80,7 @@ static uint8_t read(struct i2c_device *d)
 struct i2c_device *ft5x06_new(uint8_t vendor)
 {
     struct ft5x06 *c = calloc(1, sizeof *c);
-    c->bus = (struct i2c_device){ .address = 0x38, .start = start, .write = write,
+    c->bus = (struct i2c_device){ .address = FT5X06_ADDRESS, .start = start, .write = write,
                                   .read = read };
     c->vendor = vendor;
     return &c->bus;

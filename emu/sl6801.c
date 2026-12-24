@@ -73,8 +73,11 @@ struct sl6801 {
 
 struct machine *sl6801_machine(struct sl6801 *s) { return &s->m; }
 uint32_t *sl6801_keys(struct sl6801 *s) { return &s->keys; }
-void sl6801_attach_i2c(struct sl6801 *s, struct i2c_device *d) { s->i2c = d; }
-struct i2c_device *sl6801_i2c(struct sl6801 *s) { return s->i2c; }
+void sl6801_attach_i2c(struct sl6801 *s, struct i2c_device *d) { i2c_attach(&s->i2c, d); }
+struct i2c_device *sl6801_i2c(struct sl6801 *s, uint8_t address)
+{
+    return i2c_find(s->i2c, address);
+}
 
 static void schedule(struct sl6801 *s, int ev, uint64_t at)
 {
@@ -650,8 +653,7 @@ static void i2c_command(struct sl6801 *s, uint32_t v)
 
     R(s, I2C(4)) = v;
     if (v & I2C_START) {
-        struct i2c_device *d = s->i2c;
-        s->talking = d && d->address == byte >> 1 && d->start(d, byte & 1) ? d : NULL;
+        s->talking = i2c_start(s->i2c, byte);
         if (!s->talking)
             R(s, I2C(0x10)) |= I2C_NACK;
     } else if (v & I2C_READ) {
@@ -909,7 +911,7 @@ static void free_machine(struct machine *m)
     sdcard_free(m->card);
     free(m->ram);
     free(m->flash);
-    free(((struct sl6801 *)m)->i2c);
+    i2c_free(((struct sl6801 *)m)->i2c);
     free(((struct sl6801 *)m)->usb);
     free(m);
 }

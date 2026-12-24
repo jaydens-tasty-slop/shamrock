@@ -92,7 +92,7 @@ static bool ts28_pin(struct lark *l, unsigned n)
 static void ts28_out(struct lark *l, unsigned n, bool high)
 {
     if (n == TS28_TOUCH_RESET)
-        ft5x06_reset(lark_i2c(l), high);
+        ft5x06_reset(lark_i2c(l, FT5X06_ADDRESS), high);
 }
 
 static void ts28_key(struct lark *l, const char *name, bool down)
@@ -104,7 +104,7 @@ static void ts28_key(struct lark *l, const char *name, bool down)
 static void report(struct lark *l)
 {
     lark_pin_edge(l, TS28_TOUCH_INT, false);
-    lark_board_timer(l, ft5x06_fingers(lark_i2c(l))
+    lark_board_timer(l, ft5x06_fingers(lark_i2c(l, FT5X06_ADDRESS))
                         ? lark_machine(l)->now + REPORT_NS : NEVER, report);
 }
 
@@ -113,7 +113,7 @@ static void ts28_touch(struct machine *m, int id, int x, int y, bool down)
     struct lark *l = (struct lark *)m;
     if (id < 0)
         return;
-    ft5x06_touch(lark_i2c(l), id, x, y, down);
+    ft5x06_touch(lark_i2c(l, FT5X06_ADDRESS), id, x, y, down);
     lark_board_timer(l, m->now, report);
 }
 

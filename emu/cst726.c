@@ -61,7 +61,7 @@ static uint8_t read(struct i2c_device *d)
 struct i2c_device *cst726_new(void)
 {
     struct cst726 *c = calloc(1, sizeof *c);
-    c->bus = (struct i2c_device){ .address = 0x15, .start = start, .write = write,
+    c->bus = (struct i2c_device){ .address = CST726_ADDRESS, .start = start, .write = write,
                                   .read = read };
     return &c->bus;
 }

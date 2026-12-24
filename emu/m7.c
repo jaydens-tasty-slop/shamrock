@@ -9,6 +9,7 @@
 enum { PHONES = 37, CARD_SUPPLY = 36 };     /* PHONES low: plugged in */
 enum { VOL_UP = 1, VOL_DOWN = 2 };
 
+#define KEYS_ADDRESS 0x2c
 /* The key chip: register 0x31's second byte has a bit per key touched. */
 #define KEYS_REG 0x31
 struct touch_keys {
@@ -55,7 +56,7 @@ static void key(struct sl6801 *s, const char *name, bool down)
 {
     static const char *const touch[] = { "down", "left", "up", "select", "right",
                                          "menu", "back" };
-    struct touch_keys *t = (struct touch_keys *)sl6801_i2c(s);
+    struct touch_keys *t = (struct touch_keys *)sl6801_i2c(s, KEYS_ADDRESS);
     uint32_t *k = sl6801_keys(s);
     uint32_t bit = !strcmp(name, "volup") ? VOL_UP :
                    !strcmp(name, "voldown") ? VOL_DOWN : 0;
@@ -81,7 +82,7 @@ struct machine *m7_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card)
 {
     struct sl6801 *s = sl6801_new(&m7, flash, flash_size, card);
     struct touch_keys *t = calloc(1, sizeof *t);
-    t->d = (struct i2c_device){ .address = 0x2c, .start = start, .write = write,
+    t->d = (struct i2c_device){ .address = KEYS_ADDRESS, .start = start, .write = write,
                                 .read = read };
     sl6801_attach_i2c(s, &t->d);
     return sl6801_machine(s);

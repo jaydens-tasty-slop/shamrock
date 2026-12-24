@@ -27,9 +27,10 @@ void lark_pmu_key(struct lark *l, bool down);
 void lark_usb_power(struct lark *l, bool on);
 /* A falling or rising edge on an input pin. */
 void lark_pin_edge(struct lark *l, unsigned pin, bool rising);
-/* The one chip on I2C bus 0 (none: NULL), freed with the machine. */
+/* The chips on I2C bus 0, freed with the machine; lark_i2c: the one at an
+ * address, or NULL. */
 void lark_attach_i2c(struct lark *l, struct i2c_device *d);
-struct i2c_device *lark_i2c(struct lark *l);
+struct i2c_device *lark_i2c(struct lark *l, uint8_t address);
 /* The board's timer: calls tick at guest time `at` (NEVER: not any more). */
 void lark_board_timer(struct lark *l, uint64_t at, void (*tick)(struct lark *l));
 /* The board's own bits: which keys are down. */

@@ -31,7 +31,7 @@ static bool pad(struct sl6801 *s, unsigned bank, unsigned pin, int pull)
 static void out(struct sl6801 *s, unsigned bank, uint32_t pins, bool high)
 {
     if (bank == 1 && pins & TOUCH_RESET)
-        cst726_reset(sl6801_i2c(s), high);
+        cst726_reset(sl6801_i2c(s, CST726_ADDRESS), high);
 }
 
 static void key(struct sl6801 *s, const char *name, bool down)
@@ -47,7 +47,7 @@ static void key(struct sl6801 *s, const char *name, bool down)
 static void touch(struct machine *m, int id, int x, int y, bool down)
 {
     if (id == 0)                    /* the chip reports one finger */
-        cst726_touch(sl6801_i2c((struct sl6801 *)m), x, y, down);
+        cst726_touch(sl6801_i2c((struct sl6801 *)m, CST726_ADDRESS), x, y, down);
 }
 
 static const struct sl6801_board yp3t28m = {

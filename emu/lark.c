@@ -68,8 +68,11 @@ struct lark {
 
 struct machine *lark_machine(struct lark *l) { return &l->m; }
 uint32_t *lark_keys(struct lark *l) { return &l->keys; }
-void lark_attach_i2c(struct lark *l, struct i2c_device *d) { l->i2c = d; }
-struct i2c_device *lark_i2c(struct lark *l) { return l->i2c; }
+void lark_attach_i2c(struct lark *l, struct i2c_device *d) { i2c_attach(&l->i2c, d); }
+struct i2c_device *lark_i2c(struct lark *l, uint8_t address)
+{
+    return i2c_find(l->i2c, address);
+}
 void lark_pmu_key(struct lark *l, bool down) { l->onoff = down; }
 void lark_usb_power(struct lark *l, bool on)
 {
@@ -483,13 +486,11 @@ static void i2c_byte(struct lark *l, uint8_t v)
 
 static void i2c_go(struct lark *l)
 {
-    struct i2c_device *d = l->i2c;
-    uint8_t address = l->i2c_fifo[0];
     if (!l->i2c_queued)
         return;
     l->i2c_from = l->m.now;
     l->i2c_moved = 0;
-    l->talking = d && d->address == address >> 1 && d->start(d, address & 1) ? d : NULL;
+    l->talking = i2c_start(l->i2c, l->i2c_fifo[0]);
     l->i2c_nack = !l->talking;
     for (unsigned i = 1; i < l->i2c_queued; i++)
         i2c_byte(l, l->i2c_fifo[i]);
@@ -850,7 +851,7 @@ static void free_machine(struct machine *m)
     free(m->ram);
     free(m->ram2);
     free(l->nor);
-    free(l->i2c);
+    i2c_free(l->i2c);
     free(l->port);
     free(l);
 }

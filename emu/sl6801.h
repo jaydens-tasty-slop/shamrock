@@ -33,9 +33,10 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
 struct machine *sl6801_machine(struct sl6801 *s);
 /* The PMU's key input (the centre key). */
 void sl6801_pmu_key(struct sl6801 *s, bool down);
-/* The one chip on the tuner's I2C bus (none: NULL), freed with the machine. */
+/* The chips on the tuner's I2C bus, freed with the machine; sl6801_i2c: the
+ * one at an address, or NULL. */
 void sl6801_attach_i2c(struct sl6801 *s, struct i2c_device *d);
-struct i2c_device *sl6801_i2c(struct sl6801 *s);
+struct i2c_device *sl6801_i2c(struct sl6801 *s, uint8_t address);
 /* The board's own bits: which keys are down. */
 extern uint32_t *sl6801_keys(struct sl6801 *s);
 #endif
