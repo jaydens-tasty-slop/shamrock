@@ -34,6 +34,13 @@ header button { background: none; border: 0; border-radius: 10px; min-height: 44
 
 #player { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 8px; }
 #bezel { position: relative; flex: none; background: #000; line-height: 0; box-shadow: 0 0 0 3px #000, 0 0 0 4px var(--edge, #444); border-radius: 2px; }
+/* A touch player: room around the screen for swipes from its edges to start in */
+#player.touch { gap: 30px; padding-top: 30px; }     /* 44 and more, but not at the price of a smaller picture */
+#player:not(.touch) .edge { display: none; }
+.edge { position: absolute; pointer-events: none; border-radius: 10px; background: linear-gradient(#5d6b63, #5d6b63) 50% 50% / 44px 4px no-repeat, #ffffff0a; }
+.edge.top, .edge.bottom { left: 0; right: 0; height: 26px; }
+.edge.top { bottom: calc(100% + 5px); } .edge.bottom { top: calc(100% + 5px); }
+.edge.left { top: 0; bottom: 0; right: calc(100% + 5px); width: 22px; background-size: 4px 44px; }
 #screen { display: block; image-rendering: pixelated; touch-action: none; }
 #start { position: absolute; inset: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   background: rgba(6, 12, 9, .88); border: 0; line-height: 1.3; padding: 12px; overflow-wrap: anywhere; }
@@ -95,18 +102,21 @@ fieldset label:has(:focus-visible) { outline: 2px solid var(--accent); }
 
 /* A short window (a phone on its side): the keys go next to the screen. */
 @media (max-height: 480px) and (orientation: landscape) {
-  #player { flex-direction: row; justify-content: center; gap: 28px; }
+  #player, #player.touch { flex-direction: row; justify-content: center; gap: 28px; padding-top: 0; }
   #controls { width: 340px; }
 }
 /* Desktop: a player body around it all, and the keyboard keys. */
 @media (min-width: 700px) and (min-height: 600px) {
   #player { align-self: center; flex: none; margin: auto; padding: 26px 30px; gap: 22px; background: var(--body); border: 1px solid var(--edge); border-radius: var(--radius); }
+  #player.touch { padding: 26px 30px; gap: 22px; }
+  .edge.top, .edge.bottom { height: 14px; }
   #help { display: block; flex: none; text-align: center; color: var(--dim); font-size: .85rem; margin: 0 0 14px; }
   dialog { margin: auto; border-radius: 18px; border-bottom: 1px solid var(--line); }
 }
 /* Too low a window for the keys under a screen of a good size */
 @media (min-width: 900px) and (min-height: 600px) and (max-height: 900px) {
   #player { flex-direction: row; gap: 28px; }
+  #player.touch { gap: 28px; }
   #controls { width: 340px; }
 }
 #keeping .wide-button { margin: 4px 0; }

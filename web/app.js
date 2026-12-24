@@ -30,6 +30,7 @@ function fitScreen() {
   const desktop = matchMedia('(min-width: 700px) and (min-height: 600px)').matches;
   const row = css.flexDirection === 'row', controls = $('controls').getBoundingClientRect();
   const beside = row ? controls.width + 28 : 0, below = row ? 0 : controls.height;
+  const strips = PLAYERS[current.playerId].touch;     // room for swipes to start in, style.css
   let w, h;
   if (desktop) {
     w = innerWidth - 80 - beside;
@@ -37,7 +38,7 @@ function fitScreen() {
         $('help').offsetHeight - (row ? 76 : 98);          // the body's padding, the gap, the help's margin
   } else {
     w = box.width - 8 - beside;
-    h = box.height - 16 - (row ? 0 : below + 8);
+    h = box.height - (row ? 16 : below + (strips ? 68 : 24));
   }
   const k = Math.max(1, Math.floor(Math.min(w * dpr / width, h * dpr / height)));
   canvas.style.width = `${width * k / dpr}px`;
@@ -158,12 +159,19 @@ function keyDown(name) {
 }
 const keyUp = name => released('key ' + name);
 function touchDown([slot, x, y], when) {
-  const e = emu, touch = [slot, x, y];
-  pressed('touch ' + slot, () => e.touch(...touch, false));
-  e.touch(slot, x, y, true, when);
-  return touch;                 // its place is updated as the finger moves
+  emu.touch(slot, x, y, true, when);
+  return Object.assign([slot, x, y], { emu, x, y, when });
 }
-const touchUp = touch => released('touch ' + touch[0]);
+function touchTo(touch, [x, y], when) {
+  touch[1] = x; touch[2] = y;
+  touch.moved ||= Math.hypot(x - touch.x, y - touch.y) > 8;
+  touch.emu.touch(touch[0], x, y, true, when);
+}
+// A quick tap is made longer; a swipe isn't, or it would end with the finger at
+// rest, and a player doesn't take that for one.
+function touchUp(touch, when = performance.now()) {
+  touch.emu.touch(...touch, false, touch.moved ? when : Math.max(when, touch.when + SHORTEST_PRESS));
+}
 
 // Several fingers, keyboard keys and combos can hold one key: it goes up when
 // the last of them lets go.
@@ -181,12 +189,12 @@ function hold(who, names) {
   }
   for (const el of document.querySelectorAll('[data-key]')) el.classList.toggle('down', holders.has(el.dataset.key));
 }
-const touches = new Map();      // pointerId -> [slot, x, y]
+const touches = new Map();      // pointerId -> what touchDown() returned
 function releaseAll() {
   for (const name of holders.keys()) keyUp(name);
   holders.clear();
   for (const t of touches.values()) touchUp(t);
-  touches.clear();
+  touches.clear(); outside.clear();
   for (const el of document.querySelectorAll('.down')) el.classList.remove('down');
 }
 
@@ -276,10 +284,11 @@ function point(e) {
   const at = (v, max) => Math.max(0, Math.min(max - 1, Math.floor(v)));
   return [at((e.clientX - r.left) * width / r.width, width), at((e.clientY - r.top) * height / r.height, height)];
 }
+const touchable = e => emu && !paused && !e.button && PLAYERS[current.playerId].touch;
+const freeSlot = () => { const used = [...touches.values()].map(t => t[0]); return [0, 1].find(s => !used.includes(s)); };
 canvas.addEventListener('pointerdown', e => {
-  if (!emu || paused || e.button || !PLAYERS[current.playerId].touch) return;
-  const used = [...touches.values()].map(t => t[0]), slot = [0, 1].find(s => !used.includes(s));
-  if (slot === undefined) return;
+  const slot = freeSlot();
+  if (!touchable(e) || slot === undefined) return;
   e.preventDefault();
   canvas.setPointerCapture(e.pointerId);
   const [x, y] = point(e);
@@ -292,8 +301,7 @@ canvas.addEventListener('pointermove', e => {
   // takes a gap in them for a finger at rest.
   const moves = e.getCoalescedEvents?.() ?? [];
   for (const m of moves.length ? moves : [e]) {
-    [t[1], t[2]] = point(m);
-    emu?.touch(t[0], t[1], t[2], true, m.timeStamp);
+    touchTo(t, point(m), m.timeStamp);
   }
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
@@ -301,8 +309,73 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     const t = touches.get(e.pointerId);
     if (!t) return;
     touches.delete(e.pointerId);
-    touchUp(t);
+    touchUp(t, e.timeStamp);
   });
+
+// The space around the screen, for swipes from its edges, which are hard to
+// start on the outermost rows. A player takes only a finger that arrives moving
+// for one from the edge, so a touch from out there reaches it once it has come
+// DEPTH pixels onto the picture: from the edge itself, and quickly. A tap out
+// there, or a finger that stays near the edge, does nothing.
+const DEPTH = 24;
+const EDGE_REST = 24;           // ms on the edge first: a player looks at its panel every 12 to 20 ms
+const CATCH_UP = 16;            // ms from there to where the finger is by now
+const POINTS_EVERY = 8;         // ms, for a quick swipe with few events
+const player = $('player'), outside = new Map();       // pointerId -> { last, from: where it came onto the picture }
+const place = e => ({ clientX: e.clientX, clientY: e.clientY, timeStamp: e.timeStamp });
+const between = (a, b, f) => ({ clientX: a.clientX + (b.clientX - a.clientX) * f,
+  clientY: a.clientY + (b.clientY - a.clientY) * f, timeStamp: a.timeStamp + (b.timeStamp - a.timeStamp) * f });
+// How far along the way from a to b the picture begins (0 to 1), or null.
+function entry(a, b) {
+  const r = canvas.getBoundingClientRect();
+  let from = 0, to = 1;
+  for (const [p, d, low, high] of [[a.clientX, b.clientX - a.clientX, r.left, r.right], [a.clientY, b.clientY - a.clientY, r.top, r.bottom]]) {
+    if (!d) { if (p < low || p > high) return null; continue; }
+    const one = (low - p) / d, other = (high - p) / d;
+    from = Math.max(from, Math.min(one, other)); to = Math.min(to, Math.max(one, other));
+  }
+  return from <= to ? from : null;
+}
+function along(id, e) {
+  const o = outside.get(id), here = place(e);
+  if (!o) return;
+  let t = touches.get(id), last = o.last;
+  o.last = here;
+  if (!t) {
+    const f = o.from ? null : entry(last, here), slot = freeSlot();
+    if (f !== null) o.from = between(last, here, f);
+    if (!o.from || slot === undefined) return;
+    const a = point(o.from), b = point(here);
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < DEPTH) return;
+    last = { ...o.from, timeStamp: here.timeStamp - CATCH_UP };
+    touches.set(id, t = touchDown([slot, ...a], last.timeStamp - EDGE_REST));
+  }
+  const n = Math.max(1, Math.ceil((here.timeStamp - last.timeStamp) / POINTS_EVERY));
+  for (let i = 1; i <= n; i++) {
+    const p = between(last, here, i / n);
+    touchTo(t, point(p), p.timeStamp);
+  }
+}
+player.addEventListener('pointerdown', e => {
+  if (e.target !== player || !touchable(e)) return;
+  e.preventDefault();
+  player.setPointerCapture(e.pointerId);
+  outside.set(e.pointerId, { last: place(e) });
+});
+player.addEventListener('pointermove', e => {
+  const moves = e.getCoalescedEvents?.() ?? [];
+  for (const m of moves.length ? moves : [e]) along(e.pointerId, m);
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  player.addEventListener(type, e => {
+    if (!outside.has(e.pointerId)) return;
+    if (type === 'pointerup') along(e.pointerId, e);
+    outside.delete(e.pointerId);
+    const t = touches.get(e.pointerId);
+    if (t) { touches.delete(e.pointerId); touchUp(t, e.timeStamp); }
+  });
+// or Safari takes a drag from the page's side for its own Back
+player.addEventListener('touchstart', e => { if (e.target === player && e.cancelable) e.preventDefault(); }, { passive: false });
 
 // Safari ignores maximum-scale and some of touch-action: stop its pinch,
 // double-tap zoom and rubber-banding by hand. The picker still scrolls.
@@ -478,6 +551,7 @@ function choose(next, { push = true } = {}) {
   canvas.width = p.screen.width; canvas.height = p.screen.height; canvas.style.opacity = '';
   image = null; cornerRadius = 0;
   buildControls(p);
+  $('player').classList.toggle('touch', p.touch);
   fitScreen();
   b || next.file ? ready() : overlay('Pick a build', `None listed for the ${p.title} yet`);
   renderPicker();
