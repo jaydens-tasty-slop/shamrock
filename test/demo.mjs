@@ -34,6 +34,8 @@ try {
   const page = await context.newPage();
   page.on('pageerror', e => check('no errors', false, e.message));
   await page.goto(root + '?build=none');
+  // a first visit loads itself again once the service worker is there
+  await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('start-title').textContent !== 'Tap to start' && navigator.serviceWorker.controller, null, { timeout: 20000 });
   await page.evaluate(() => localStorage.setItem('shamrock-last', '?build=mine&player=yp3'));
   const before = await keeps(page);
   for (const base of [root, server.base]) {
