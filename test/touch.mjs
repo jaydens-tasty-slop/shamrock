@@ -1,6 +1,7 @@
 // A build for a touch player in the page, used by touch:
 // node test/touch.mjs PLAYER PACKAGE.tar.xz [screenshot folder]
 import { readFile } from 'node:fs/promises';
+import { PLAYERS } from '../web/players.js';
 
 const [player, file] = process.argv.splice(2, 2);          // browser.mjs reads the folder there
 process.argv[3] = 'touch';
@@ -11,8 +12,12 @@ browser.serve['/builds.json'] = JSON.stringify({ builds: [{ id: 'dev', title: 'R
   branch: 'master', commit: '0123456789abcdef', source: 'https://example.com/', files: { [player]: { url: 'dev.tar.xz', size: PACKAGE.length } } }] });
 browser.serve['/dev.tar.xz'] = PACKAGE;
 
-// Panel coordinates (240x320) to the page's
-const on = (x, y) => at('#screen', (x + .5) / 240, (y + .5) / 320);
+// The middle of the title, of Settings in the main menu, and of a row in its list, and
+// where a drag starts. The D30's title has no arrow: its Power key goes back, to
+// the main menu with Settings in ROW.
+const [TITLE, SETTINGS, AGAIN, ROW, LOW] = player === 'd30' ? [20, 245, 122, 122, 240] : [34, 212, 212, 98, 270], ARROW = player !== 'd30';
+// Panel coordinates to the page's
+const on = (x, y) => at('#screen', (x + .5) / PLAYERS[player].screen.width, (y + .5) / PLAYERS[player].screen.height);
 // The picture once it has changed from what it was and is still again.
 async function answer(before) {
   for (let i = 0; i < 40 && await picture() === before; i++) await sleep(100);
@@ -36,6 +41,7 @@ async function stroke(x, y, x2, y2, hold = 0) {
   await Promise.all([...sent, touch('touchEnd')]);
   return answer(before);
 }
+const power = async before => { await tap('#controls .key'); return answer(before); };
 
 try {
   await size(390, 844, 3, true);
@@ -43,16 +49,17 @@ try {
   const from = await js(`document.querySelector('#list-dev [aria-current]').textContent`);
   check('the list says what it was built from: ' + from, from.includes('master 0123456789'));
   await boot(18000); await shot('touch-1-welcome');
-  await tapAt(90, 36);              // closes a new card's welcome screen; on the menu's title, nothing
+  await tapAt(90, TITLE);              // closes a new card's welcome screen; on the menu's title, nothing
   await shot('touch-2-home');
   const home = await picture();
-  const inside = await tapAt(120, 212); await shot('touch-3-settings');
+  const inside = await tapAt(120, SETTINGS); await shot('touch-3-settings');
   check('a tap opens a row', inside !== home);
-  const back = await tapAt(18, 34); await shot('touch-4-back');
+  check('the screen is lit', await js(`+getComputedStyle(document.getElementById('screen')).opacity > .5`));
+  const back = await (ARROW ? tapAt(18, TITLE) : power(inside)); await shot('touch-4-back');
   // the menu again, with the row that was opened marked
-  check('a tap on the title\'s arrow goes back', back !== inside && await tapAt(120, 212) === inside);
-  const deeper = await tapAt(120, 98); await shot('touch-5-deeper');
-  await stroke(120, 270, 120, 150, 300); await shot('touch-6-drag');
+  check(ARROW ? 'a tap on the title\'s arrow goes back' : 'Power goes back', back !== inside && await tapAt(120, AGAIN) === inside);
+  const deeper = await tapAt(120, ROW); await shot('touch-5-deeper');
+  await stroke(120, LOW, 120, LOW - 120, 300); await shot('touch-6-drag');
   check('a drag scrolls the list', await picture() !== deeper);
   await tap('.controls .key, #controls button'); await sleep(1500); await shot('touch-7-power');
   check('no errors in the console', !errors.length, errors);

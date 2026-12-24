@@ -15,6 +15,7 @@ struct sl6801_board {
     unsigned lcd_byte_ns, lcd_div;  /* a byte of a frame's time at that divider */
     bool sl6806;                    /* the chip */
     bool lcd_quad;                  /* the panel's bus: commands in a header */
+    unsigned backlight_pwm;         /* its PWM channel */
     unsigned panel_reset;           /* the pin, if not the chip's usual */
     unsigned i2c_bus;               /* the one its I2C chip is on */
     uint32_t firm;                  /* where the firmware is in the flash */

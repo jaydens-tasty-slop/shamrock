@@ -52,7 +52,7 @@ static const struct sl6801_board d30 = {
     .sl6806 = true,
     .width = 240, .height = 296, .row_offset = 12,
     .normal_inverted = true,            /* its init list turns it over; the player's picture is right */
-    .panel_reset = PANEL_RESET, .lcd_quad = true,
+    .panel_reset = PANEL_RESET, .lcd_quad = true, .backlight_pwm = 3,
     .lcd_byte_ns = 107, .lcd_div = 10,  /* measured: a frame in 15.2 ms */
     .firm = 0x10000,
     .corner_radius = 66,            /* Rockbox's LCD_CORNER_RADIUS (config/d30.h) */

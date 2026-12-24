@@ -27,10 +27,12 @@
 enum { EV_LCD, EV_DAC, EV_ADC, EV_PMU, EV_SLOW_CLOCK, EV_WATCHDOG, EV_SD,
        EV_I2C, EV_I2C1, EV_KEY_LONG, EV_XFER, EV_USB, EVENTS };
 
+/* A PWM channel's period and duty */
+#define PWM_LEVEL(channel) (0x40084024u + 0x20 * (channel))
+
 struct chip {
     uint32_t ram_size, rom_size;
     uint32_t sd, pmu, lcd;          /* register blocks */
-    uint32_t backlight;             /* its PWM channel's period and duty */
     unsigned panel_reset;           /* pin: bank * 32 + bit */
     uint32_t nor_source_hz;         /* the NOR clock's, unless the PLL */
     uint32_t nor_clock;             /* as the boot loader leaves it */
@@ -39,13 +41,13 @@ struct chip {
 static const struct chip sl6801 = {
     .ram_size = 0x80000, .rom_size = 0x5c000,
     .sd = 0x40003000u, .pmu = 0x40085000u, .lcd = 0x40095000u,
-    .backlight = 0x40084084u, .panel_reset = 42,
+    .panel_reset = 42,
     .nor_source_hz = 288000000u, .nor_clock = 0x801,
     .sp = 0x0083be58u, .lr = 0x008204d3u,
 }, sl6806 = {
     .ram_size = 0x100000, .rom_size = 0x7d000,
     .sd = 0x40004000u, .pmu = 0x400f7000u, .lcd = 0x400d9000u,
-    .backlight = 0x40084024u, .panel_reset = 143,
+    .panel_reset = 143,
     .nor_source_hz = 24000000u, .nor_clock = 0x301,
     .sp = 0x0083e870u, .lr = 0x0082045du,
 };
@@ -758,7 +760,7 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
         (block == s->chip->lcd && lcd_write(s, a, v)) ||
         (block == 0x40009000u && s->board->sl6806 && xfer_write(s, a, v)))
         return;
-    if (a == s->chip->backlight) {
+    if (a == PWM_LEVEL(s->board->backlight_pwm)) {
         uint32_t period = v >> 16;
         R(s, a) = v;
         s->m.brightness = period ? (v & 0xffff) * 100 / period : 0;

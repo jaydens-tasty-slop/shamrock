@@ -37,6 +37,8 @@ traffic haven't been compared, and one build that stuttered with MP3 on a player
 plays it cleanly here. On the YP4, the M7 and the D30 a frame takes the
 time it does on the players, code in flash runs within 1% of a YP4's speed and reading
 data from flash takes 4% longer than on an M7; the card is timed as the YP3's.
+Of a real D30 only the lowest brightness has been tried, and its touch chip hasn't answered lately:
+both work here.
 
 The page works without a connection: it starts from the browser's own copy, and *Without a
 connection* in its list keeps builds, one or every player's newest, until you delete them. On an
