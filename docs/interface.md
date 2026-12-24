@@ -35,12 +35,12 @@ Methods:
   RGB565, valid until the next call; `brightness` 0..1, 0 is backlight off (a
   brightness change alone also returns a frame). `cornerRadius`: of the glass, in
   panel pixels, 0 for square corners. `pixels` has what the corners hide too.
-- `key(name, down)`: physical keys: up, down, left, right, select, power,
+- `key(name, down, at)`: physical keys: up, down, left, right, select, power,
   volup, voldown, menu, back, play. A player ignores the ones it doesn't have.
-  Chords are two keys down.
+  Chords are two keys down. `at` as for `touch`.
 - `touch(id, x, y, down, at)`: panel pixels, id 0 or 1. `at`: when it happened,
-  on the clock of `performance.now()` (default: now). The player gets touches as
-  far apart as they happened, even if the page passes them on late.
+  on the clock of `performance.now()` (default: now). The player gets keys
+  and touches as far apart as they happened, even if the page passes them on late.
 - `stats()`: running totals `{ instructions, guestMs, idleMs, underruns }`, and
   `percent`: 100, or less while the host is too slow and the player's CPU runs
   slower for it (its clock, sound and screen keep their pace). `idleMs` is guest time the firmware slept: instructions / (guestMs - idleMs)

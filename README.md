@@ -90,6 +90,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/edges.mjs webkit PLAYER PACKAGE   # swipes from beside the screen (or chromium), ten of each
+    node test/keys.mjs PACKAGE      # quick presses after a hiccup, on the YP3
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
     node test/page.mjs              # the page alone, with a stand-in emulator
     node test/webkit.mjs PLAYER PACKAGE   # keeping builds, in Safari's engine (playwright)

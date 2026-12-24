@@ -48,7 +48,7 @@ export async function createEmulator({ player, file, extras, open, card, onAudio
       latest = null;
       return f;
     },
-    key(name, down) { worker.postMessage({ type: 'key', name, down }); },
+    key(name, down, at = performance.now()) { worker.postMessage({ type: 'key', name, down, at }); },
     touch(id, x, y, down, at = performance.now()) { worker.postMessage({ type: 'touch', id, x, y, down, at }); },
     stats: () => totals,
     pause() { worker.postMessage({ type: 'pause' }); },
