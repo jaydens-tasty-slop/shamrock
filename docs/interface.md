@@ -77,7 +77,7 @@ A demo has the player, a line on its keys, Restart and a link to the full emulat
 own copy of the page's files (`/demo/page/`), as the service worker of an earlier visit would
 give it old ones. Its card is thrown away and its build isn't kept, so what a visitor keeps
 here stays as it is. A name stays once a site links to it. `test/demos.mjs [SITE]` opens them
-all; publishing stops if one fails.
+all: one that fails stops a push, and is a warning when the workflow is started by hand for new builds.
 
 ## Build list
 

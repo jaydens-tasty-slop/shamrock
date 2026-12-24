@@ -27,10 +27,12 @@ jobs:
           tools/fetch-extras.sh
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: The demos, and each opened once
-        run: |
-          python3 tools/demos.py
-          node test/demos.mjs
+      - name: The demos
+        run: python3 tools/demos.py
+      - name: Each demo opened once
+        run: node test/demos.mjs || { echo "::warning::A demo fails, see above"; [ "$EVENT" != push ]; }
+        env:
+          EVENT: ${{ github.event_name }}    # new builds don't wait for a demo, the page's own commits do
       - name: Boot it once
         run: node test/card.mjs build/packages/rockbox-yp3-*.tar.xz
       - name: The list of the page's own files, for a start without a connection
