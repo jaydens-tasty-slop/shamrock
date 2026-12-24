@@ -79,14 +79,20 @@ try {
   await tap('#open-picker'); check('picker pauses', await js(`document.getElementById('picker').open && document.getElementById('start-title').textContent==='Paused'`)); await sleep(200);
   await shot('picker');
   await js(`document.querySelector('#list-dev a').click()`); await sleep(100);
-  check('a dev build shows its warning and its link', await js(`!document.getElementById('dev-note').hidden && location.search.includes('build=test-dev') && location.search.includes('player=yp3')`), await js('location.search'));
+  check('a dev build has its link', await js(`location.search.includes('build=test-dev') && location.search.includes('player=yp3')`), await js('location.search'));
+  check('nothing over the player about it', await js(`document.getElementById('player').getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom < 1`));
+  check('the list says not to flash them', (await js(`document.getElementById('list-dev').previousElementSibling.textContent`)).includes("don't flash"));
 
-  const noteOf = async q => { await go(q); return js(`(n => n.hidden ? '' : n.textContent)(document.getElementById('dev-note'))`); };
+  const status = () => js(`(n => n.hidden ? '' : n.textContent)(document.getElementById('player-status'))`);
   for (const p of ['YP4', 'M7']) {
-    const note = await noteOf('?fake&player=' + p.toLowerCase());
-    check(`${p}: the page says it isn't released`, note.startsWith(p + ': in development, not released. '), note);
+    await go('?fake&player=' + p.toLowerCase());
+    check(`${p}: the list says it isn't released`, await status() === p + ': in development, not released.', await status());
   }
-  check('a released player has no such note', await noteOf('?fake&player=yp3') === '');
+  await go('?fake&player=yp3'); check('a released player has no such line', await status() === '', await status());
+  const list = JSON.parse(await readFile(new URL('../web/fake/builds.json', import.meta.url))), offered = () => js(`[...document.querySelectorAll('#players input')].map(i=>i.value).join()`);
+  const all = await offered(); for (const b of list.builds) delete b.files.m7;
+  browser.serve['/fake/builds.json'] = JSON.stringify(list); await go('?fake&player=yp3'); delete browser.serve['/fake/builds.json'];
+  check('a player in development is offered once there is a build for it', all.includes('m7') && await offered() === all.replace(',m7', ''), [all, await offered()]);
   await go('?fake&build=nope'); check('a removed build says so', await js(`document.getElementById('start-title').textContent==='That build is gone'`));
   await go('?fake&build=__proto__&player=constructor'); check('odd links are harmless', await js(`document.getElementById('build-name').textContent==='YP3'`));
   await js(`(()=>{const d=new DataTransfer();d.items.add(new File(['x'],'mine.tar.xz'));const i=document.getElementById('file');i.files=d.files;i.dispatchEvent(new Event('change'))})()`); await sleep(150);
@@ -96,7 +102,6 @@ try {
   if (PART === 'speed') {
   for (const h of [844, 664]) {
     await size(390, h, 3, true); await go('?fake');
-    check(`${h}: says it is an early test`, await js(`document.getElementById('early').getBoundingClientRect().width > 0`));
     await tap('#speed-test'); await until(`document.querySelectorAll('.result').length === 3`, 'results'); await sleep(100);
     check(`${h}: the result fits on the screen`, await js(`(()=>{const d=document.getElementById('speed-dialog'),r=d.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&d.scrollHeight<=d.clientHeight+1})()`));
     const text = await js(`document.getElementById('speed-dialog').innerText`);

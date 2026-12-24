@@ -43,7 +43,7 @@ function fitScreen() {
   let w, h;
   if (desktop) {
     w = innerWidth - 80 - beside;
-    h = innerHeight - below - $('dev-note').offsetHeight - document.querySelector('header').offsetHeight -
+    h = innerHeight - below - document.querySelector('header').offsetHeight -
         $('help').offsetHeight - $('demo').offsetHeight - (row ? 76 : 98);          // the body's padding, the gap, the help's margin
   } else {
     w = box.width - 8 - beside;
@@ -576,11 +576,6 @@ function choose(next, { push = true } = {}) {
   if (next.file && push) history.replaceState(null, '', location.pathname + (params.has('fake') ? '?fake' : ''));
   $('build-name').textContent = p.title;
   $('build-sub').textContent = b ? `${b.date} · ${b.title}` : next.file ? next.file.name : 'Pick a build';
-  const notes = [];
-  if (p.status) notes.push(`${p.title}: ${p.status}`);
-  if (b?.kind === 'dev') notes.push(`${b.commit ? madeFrom(b) : 'Dev build'}: emulator only, don't flash it`);
-  $('dev-note').hidden = !notes.length;
-  $('dev-note').textContent = notes.join('. ');
   $('help').textContent = p.help;
   $('size-note').textContent = `Not the real size: the ${p.title}'s screen doesn't fit here.`;
   $('real-inches').textContent = `The ${p.title}'s is ${p.screen.inches} inches, corner to corner${p.screen.guess ? ', a guess' : ''}.`;
@@ -619,6 +614,7 @@ function renderPicker() {
   const id = current.playerId;
   $('players').querySelectorAll('label').forEach(l => l.remove());
   for (const [pid, p] of Object.entries(PLAYERS)) {
+    if (p.status && pid !== id && !builds.some(b => b.files[pid])) continue;       // nothing of it to show yet
     const label = document.createElement('label'), input = document.createElement('input');
     input.type = 'radio'; input.name = 'player'; input.value = pid; input.checked = pid === id;
     input.addEventListener('change', () => {
@@ -629,6 +625,9 @@ function renderPicker() {
     label.append(input, p.title);
     $('players').append(label);
   }
+  const { title, status } = PLAYERS[id];
+  $('player-status').hidden = !status;
+  $('player-status').textContent = `${title}: ${status}.`;
   for (const kind of ['release', 'dev']) {
     const list = $('list-' + kind), rows = builds.filter(b => b.kind === kind && b.files[id]);
     list.replaceChildren(...rows.map(b => {

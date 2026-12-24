@@ -9,7 +9,8 @@
 // keys:   the other keys, shown under the ring, in their order on the player.
 // combos: one-tap buttons for key chords, or for a long hold (hold: ms).
 // keyboard: KeyboardEvent.code -> key names.
-// status: what the page says about the player's Rockbox, unless it is released.
+// status: what the list says about the player's Rockbox, unless it is released.
+//         Such a player is in the list once there is a build for it.
 // realMips: full speed in million instructions/s, if measured, for "% of real".
 
 const VOLUME = { Equal: ['volup'], NumpadAdd: ['volup'], PageUp: ['volup'],

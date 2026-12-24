@@ -4,7 +4,7 @@ An emulator for cheap MP3 players that boots real, unmodified Rockbox firmware
 images in the browser. You see the player's screen, press its keys and hear its
 sound. A headless program does the same for tests.
 
-**Early test.** The YP3 runs, and from dev builds the TS17, the YP4, the M7, the YP3-T28M and the
+The YP3 runs, and from dev builds the TS17, the YP4, the M7, the YP3-T28M and the
 TS28 (Rockbox for the YP4 and the M7 is in development, not released): the last two's menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
 Opus stutter in the YP3-T28M's first dev build, as they did on the player; that is
 fixed in Rockbox since. Rockbox has no key yet that switches the YP4 or the M7 off; the

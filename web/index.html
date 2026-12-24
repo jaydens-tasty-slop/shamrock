@@ -17,12 +17,10 @@
 <body>
 <header>
   <button id="open-picker" type="button" aria-haspopup="dialog"><span id="build-name">Shamrock</span><small id="build-sub">Pick a build</small></button>
-  <span id="early">Early test</span>
   <button id="speed-test" type="button">Speed test</button>
   <output id="speed" aria-live="off"></output>
   <button id="pause" type="button" hidden aria-label="Pause">⏸</button>
 </header>
-<p id="dev-note" hidden>Dev build: emulator only, don't flash it.</p>
 <p id="card-note" hidden></p>
 <p id="size-note" hidden></p>
 <main id="player">
@@ -43,6 +41,7 @@
 <dialog id="picker" aria-labelledby="picker-title">
   <div class="sheet-head"><h1 id="picker-title">Pick a build</h1><button type="button" id="close-picker" aria-label="Close">✕</button></div>
   <fieldset id="players"><legend>Player</legend></fieldset>
+  <p id="player-status" class="fine" hidden></p>
   <h2>Releases</h2><ul id="list-release"></ul>
   <h2>Dev builds</h2><p class="warn">Emulator only, don't flash these.</p><ul id="list-dev"></ul>
   <section id="keeping" aria-labelledby="keep-title">
