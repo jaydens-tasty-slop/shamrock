@@ -5,6 +5,7 @@
 #include <string.h>
 #include "cst726.h"
 #include "panel.h"
+#include "rda5807.h"
 #include "sl6801.h"
 
 enum { VOL_UP = 1, VOL_DOWN = 2 };
@@ -62,6 +63,7 @@ struct machine *yp3t28m_new(uint8_t *flash, uint32_t flash_size, struct sdcard *
     struct sl6801 *s = sl6801_new(&yp3t28m, flash, flash_size, card);
     struct machine *m = sl6801_machine(s);
     sl6801_attach_i2c(s, cst726_new());
+    sl6801_attach_i2c(s, rda5807_new(m));
     m->touch = touch;
     return m;
 }

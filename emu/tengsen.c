@@ -6,6 +6,7 @@
 #include "ft5x06.h"
 #include "lark.h"
 #include "panel.h"
+#include "rda5807.h"
 
 enum { PIN_PANEL_RESET = 5, PIN_TE = 35, PIN_BACKLIGHT = 55, PIN_SD_DETECT = 64 };
 enum { TS17_VOLUP = 27 };
@@ -132,13 +133,16 @@ static const struct lark_board ts28 = {
 
 struct machine *ts17_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card)
 {
-    return lark_machine(lark_new(&ts17, flash, flash_size, card));
+    struct lark *l = lark_new(&ts17, flash, flash_size, card);
+    lark_attach_i2c(l, rda5807_new(lark_machine(l)));
+    return lark_machine(l);
 }
 
 struct machine *ts28_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card)
 {
     struct lark *l = lark_new(&ts28, flash, flash_size, card);
     lark_attach_i2c(l, ft5x06_new(0x62));
+    lark_attach_i2c(l, rda5807_new(lark_machine(l)));
     lark_machine(l)->touch = ts28_touch;
     return lark_machine(l);
 }

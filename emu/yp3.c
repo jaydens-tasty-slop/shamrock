@@ -2,6 +2,7 @@
 /* The YP3 board: a 128x160 GC9106 panel, Up and Down on the ADC key ladder,
  * Left and Right on GPIO3.12, the centre key on the PMU. */
 #include <string.h>
+#include "rda5807.h"
 #include "sl6801.h"
 
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8 };
@@ -46,5 +47,7 @@ static const struct sl6801_board yp3 = {
 
 struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card)
 {
-    return sl6801_machine(sl6801_new(&yp3, flash, flash_size, card));
+    struct sl6801 *s = sl6801_new(&yp3, flash, flash_size, card);
+    sl6801_attach_i2c(s, rda5807_new(sl6801_machine(s)));
+    return sl6801_machine(s);
 }
