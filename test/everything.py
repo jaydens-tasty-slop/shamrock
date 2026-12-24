@@ -4,13 +4,16 @@
 emulator of its own, and keeps pictures: for a look at what a package holds
 before it goes online.
 
-    test/everything.py PLAYER PACKAGE.tar.xz OUT [--only TEXT] [--jobs N] [--song MP3]
+    test/everything.py PLAYER PACKAGE.tar.xz OUT [--before OUT] [--only TEXT] [--jobs N]
+                       [--song MP3]
 
 It drives the package as it is, without a dev shell: Rockbox's shortcuts, put
 on the card, are one press away. A player that stops, or a plugin that leaves
 the list as it was, fails; a theme fails when it changes nothing or a song
 chosen under it can't be heard. OUT gets the
-sheets (plugins-N.png, themes-N.png) for all that only an eye can tell. Viewers
+sheets (plugins-N.png, themes-N.png) for all that only an eye can tell, and each
+picture by its name in screens/. With --before, the OUT of an earlier package, it
+also gets changed-N.png: whatever looks otherwise now, before and after. Viewers
 are left out: they want a file. A player with keys also goes through the whole
 list of themes in one run. Needs build/shamrock, ffmpeg, numpy and Pillow."""
 
@@ -32,6 +35,8 @@ HOME = {"yp3": press("up", "left"), "yp4": press("menu"), "m7": press("menu", ms
 WIDE = 8                        # pictures in a row of a sheet
 PLAIN = ("cabbiev2", "rockbox_default_icons", "rockbox_failsafe")      # what it starts with
 SAME = .005                     # the clock and the like may differ
+CHANGED = .02                   # of the screen without its top tenth, the status bar
+RETURN = "apps/settings_dumper", "apps/playing_time"    # done at once, and back in the list
 
 
 class Player:
@@ -97,12 +102,39 @@ def sheets(out: Path, what: str, named: list[tuple[str, list[Image.Image]]]) -> 
         sheet.save(out / f"{what}-{start // (WIDE * 5) + 1}.png")
 
 
+def keep(folder: Path, named: list[tuple[str, list[Image.Image]]]) -> None:
+    for name, ims in named:
+        for i, im in enumerate(ims):
+            to = folder / f"{name}-{i + 1}.png"
+            to.parent.mkdir(parents=True, exist_ok=True)
+            im.save(to)
+
+
+def changed(before: Path, out: Path, named: list[tuple[str, list[Image.Image]]]) -> None:
+    """Sheets of what the package BEFORE had otherwise or not at all, two on a row"""
+    if not (before / "screens").is_dir():
+        raise SystemExit(f"{before}: no screens/ of an earlier run")
+    pairs = list[tuple[str, list[Image.Image]]]()
+    for name, now in named:
+        files = [before / "screens" / f"{name}-{i + 1}.png" for i in range(len(now))]
+        new = not all(f.exists() for f in files)
+        was = [Image.new("RGB", im.size) if new else Image.open(f).convert("RGB")
+               for f, im in zip(files, now, strict=True)]
+        top = now[0].height // 10
+        if new or any(a.size != b.size or differ(*(im.crop((0, top, *im.size)) for im in (a, b))) > CHANGED
+                      for a, b in zip(was, now, strict=True)):
+            pairs += [(f"{name}, " + ("not there" if new else "before"), was), (name, now)]
+    print(f"{len(pairs) // 2} look otherwise than before")
+    sheets(out, "changed", pairs)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("player")
     p.add_argument("package", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument("--before", type=Path, help="the OUT of an earlier package's run")
     p.add_argument("--only", default="", help="plugins and themes with this in their path")
     p.add_argument("--song", type=Path, help="for Now Playing; a tone if not given")
     p.add_argument("--jobs", type=int, default=4)
@@ -132,7 +164,7 @@ def main() -> None:
             *player.item(0), "run 4000", "fb", *go, "run 3000", "fb"])
         if state != "running":
             failed.append(f"{name}: the player is {state}")
-        elif differ(before, after[0]) < SAME:
+        elif name not in RETURN and differ(before, after[0]) < SAME:
             failed.append(f"{name}: the list as before")
         return name, after
 
@@ -156,8 +188,13 @@ def main() -> None:
         return name, after
 
     with ThreadPoolExecutor(a.jobs) as pool:
-        sheets(a.out, "plugins", list(pool.map(plugin, rocks)))
-        sheets(a.out, "themes", list(pool.map(theme, themes)))
+        plugins, themed = list(pool.map(plugin, rocks)), list(pool.map(theme, themes))
+    sheets(a.out, "plugins", plugins)
+    sheets(a.out, "themes", themed)
+    seen = [*plugins, *((f"themes/{name}", ims) for name, ims in themed)]
+    keep(a.out / "screens", seen)
+    if a.before:
+        changed(a.before, a.out, seen)
     if themes and not player.touch:             # one after the other, from Rockbox's own list
         step = [*player.item(0), "run 12000", "fb", *press("down", ms=120)]
         (_, *after), state = player.run("list", [("browse", "/.rockbox/themes/")],

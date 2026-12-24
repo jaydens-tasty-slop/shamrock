@@ -80,7 +80,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     test/playlist.py PLAYER PACKAGE FOLDER   # the test files from the first song to the last
     test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
     test/window.py PLAYER PACKAGE   # the window, without a screen or a speaker (Pillow)
-    test/everything.py PLAYER PACKAGE OUT   # every plugin and theme opened, with pictures
+    test/everything.py PLAYER PACKAGE OUT   # every plugin and theme opened, with pictures; --before: what changed
     test/pictures.py PLAYER PACKAGE OUT    # pictures of every format in the Image Viewer, over a song
     test/shell.py PLAYER ELF PACKAGE       # a dev build's shell, by trap and call
     test/usb.py PLAYER PACKAGE      # the player as a USB disk: read, write, pull the cable, eject
