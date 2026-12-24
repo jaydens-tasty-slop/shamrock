@@ -71,7 +71,8 @@ def main() -> None:
                     "-af", "volume=15dB", song], check=True)
     player, failed = Player(a.player, plain, a.out), list[str]()
     # from Now Playing back to the shortcuts, with the first one selected
-    back = stroke(120, 317, 120, 120) if player.touch else [*HOME[a.player], *press("up", ms=120)]
+    back = [*HOME[a.player], *press("up", ms=120)] if not player.touch else press("power") if (
+        a.player == "d30") else stroke(120, 317, 120, 120)       # the D30 has no swipe Home
 
     def picture(this: tuple[str, tuple[int, int], dict[str, object]]) -> tuple[str, list[Image.Image]]:
         name, size, how = this

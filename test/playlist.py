@@ -26,7 +26,7 @@ SEARCH_S = 15               # so much later it is still found, and told
 LEAST_DB = 15       # lossy codecs differ from ffmpeg's; another song is below 0
 
 # The third row of Files, and the first of the folder's
-ROWS = {"ts28": (188, 82), "yp3-t28m": (160, 72)}
+ROWS = {"ts28": (188, 82), "yp3-t28m": (160, 72), "d30": (185, 58)}
 
 
 def open_playlist(player: str) -> list[str]:
