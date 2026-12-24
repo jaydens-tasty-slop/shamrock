@@ -40,6 +40,10 @@ STEPS = {
     "deeper": tap(120, 98),
     "dragged": stroke(120, 270, 120, 150, hold=300),
     "home again": stroke(120, 317, 120, 120),
+    # Settings > Playback Settings > Shuffle, at No; Yes; and No once more
+    "shuffle off": [*tap(120, 212), *tap(120, 117), *tap(120, 73)],
+    "shuffle on": [*tap(120, 117), *tap(120, 73)],
+    "shuffle off again": [*tap(120, 73), *tap(120, 73)],
 }
 
 
@@ -62,6 +66,8 @@ def wrong(player: str, package: str, later: int) -> list[str]:
         "a tap opens a row of the next menu": shown["deeper"] != shown["settings again"],
         "a drag scrolls": shown["dragged"] != shown["deeper"],
         "a swipe up from the bottom edge goes home": shown["home again"] == shown["back"],
+        "a tap on a setting's value sets it": shown["shuffle on"] != shown["shuffle off"]
+        and shown["shuffle off again"] == shown["shuffle off"],
     }.items() if not ok]
 
 
