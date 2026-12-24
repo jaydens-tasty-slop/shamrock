@@ -109,9 +109,19 @@ void panel_data(struct panel *p, const uint8_t *b, unsigned n)
     }
 }
 
+uint64_t panel_te_at(const struct panel *p)
+{
+    if (!p->te_scrolls || p->scroll_top + p->scroll_rows < p->height ||
+        p->scroll_start <= p->scroll_top)
+        return 0;
+    return p->te_period_ns - (p->scroll_start - p->scroll_top) * p->te_period_ns *
+           9 / 10 / p->height;
+}
+
 bool panel_in_blank(const struct panel *p, uint64_t now_ns)
 {
-    return p->tearing_out && now_ns % p->te_period_ns < p->te_high_ns;
+    return p->tearing_out &&
+           (now_ns + p->te_period_ns - panel_te_at(p)) % p->te_period_ns < p->te_high_ns;
 }
 
 /* The visible row whose pixels row y shows. */

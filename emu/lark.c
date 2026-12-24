@@ -215,7 +215,8 @@ static bool gpio_write(struct lark *l, uint32_t a, uint32_t v)
 static uint64_t next_te(struct lark *l)
 {
     uint64_t period = l->board->te_period_us * US;
-    return (l->m.now / period + 1) * period;
+    uint64_t at = panel_te_at(l->m.panel);
+    return (l->m.now + period - at) / period * period + at;
 }
 
 /* ---- DMA (0x4001c000) ---- */
@@ -363,7 +364,10 @@ static void lcd_data(struct lark *l, uint32_t v)
     uint8_t b[2] = { v >> 8, v };
     switch (R(l, LCD_CPU_CTL) & 0x3e) {
     case LCD_COMMAND: panel_command(l->m.panel, v); break;
-    case LCD_PARAM: panel_data(l->m.panel, b + 1, 1); break;
+    case LCD_PARAM:
+        panel_data(l->m.panel, b + 1, 1);
+        schedule(l, EV_TE, next_te(l));     /* a new scroll moves it at once */
+        break;
     case LCD_PIXEL: panel_data(l->m.panel, b, 2); break;
     }
 }
@@ -897,6 +901,7 @@ struct lark *lark_new(const struct lark_board *board, uint8_t *flash,
     m->free = free_machine;
     m->key = key;
     m->panel = panel_new(board->width, board->height, 0, 0, false);
+    m->panel->te_scrolls = true;
     m->panel->te_period_ns = board->te_period_us * US;
     m->panel->te_high_ns = board->te_high_us * US;
     m->card = card;
