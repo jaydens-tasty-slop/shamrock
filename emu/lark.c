@@ -254,6 +254,7 @@ static void dma_done(struct lark *l, unsigned ch)
 #define DAC_0DB     0xbf
 #define DAC_FRAMES  1024u           /* what its own buffer holds */
 #define ADC_DIGCTL  0x4005c100u     /* bits 12 to 15: its channels that run */
+#define ADC_TUNER   0xa             /* 1 and 3: left and right of the boards' tuner */
 
 static unsigned sample_rate(struct lark *l)
 {
@@ -304,14 +305,18 @@ static void dma_start(struct lark *l, unsigned ch)
         schedule(l, EV_PCM, l->dac_end > m->now + buffer + 20 * US
                             ? l->dac_end - buffer : m->now + 20 * US);
         return;
-    case CH_CAPTURE:                /* recording: silence */
-        if ((p = guest_ptr(m, dst, n))) {
-            memset(p, 0, n);
+    case CH_CAPTURE:
+        p = guest_ptr(m, dst, n);
+        /* 16 bits from each channel, without a pause when armed again in time */
+        unsigned on = R(l, ADC_DIGCTL) >> 12 & 0xf, channels = __builtin_popcount(on);
+        uint64_t from = m->now - l->adc_end < 1000 * US ? l->adc_end : m->now;
+        if (p) {
+            if (on == ADC_TUNER)
+                i2c_sound(l->i2c, from, p, n / 4, 44100);
+            else
+                memset(p, 0, n);    /* the microphone */
             guest_wrote(m, dst, n);
         }
-        /* 16 bits from each channel, without a pause when armed again in time */
-        unsigned channels = __builtin_popcount(R(l, ADC_DIGCTL) >> 12 & 0xf);
-        uint64_t from = m->now - l->adc_end < 1000 * US ? l->adc_end : m->now;
         l->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull / 44100;
         schedule(l, EV_CAPTURE, l->adc_end);
         return;

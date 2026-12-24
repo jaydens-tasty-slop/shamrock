@@ -2,7 +2,9 @@
 /* As far as Rockbox's rda5802.c uses it: the sequential address, where writes
  * begin at register 2 and reads at 10, tuning, the signal and RDS. Its own
  * seek isn't there: Rockbox steps through the band itself. What a read gives
- * follows from the guest's clock alone. */
+ * follows from the guest's clock alone. The sound is one oscillator and a table
+ * of notes for each station. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "rda5807.h"
@@ -13,6 +15,7 @@ enum { CHIP_ID = 0, CONTROL = 2, CHANNEL = 3, FIRST_READ = 10, STATUS = 10,
 #define SOFT_RESET  (1u << 1)
 #define RDS_EN      (1u << 3)
 #define MONO        (1u << 13)
+#define UNMUTED     (1u << 14)
 #define TUNE        (1u << 4)           /* CHANNEL */
 #define RDS_READY   (1u << 15)          /* STATUS */
 #define TUNED       (1u << 14)
@@ -24,6 +27,8 @@ enum { CHIP_ID = 0, CONTROL = 2, CHANNEL = 3, FIRST_READ = 10, STATUS = 10,
 #define GROUP_NS    87578947u           /* 104 bits at 1187.5 a second */
 #define NOISE       6                   /* signal strengths, 0 to 127 */
 
+struct note { uint16_t hz, ms; };       /* 0 Hz: a rest */
+
 /* On frequencies that every region's steps meet. The PI codes are none that
  * stand for American call letters. */
 static const struct station {
@@ -32,12 +37,30 @@ static const struct station {
     uint8_t type;                       /* RDS programme type */
     uint16_t pi;                        /* 0: a station without RDS */
     const char *name, *text;            /* the name: 8 characters */
+    float level, colour;                /* 0: a sine, 1: nearly a square */
+    unsigned edge_ms;                   /* a note's rise, and its end */
+    bool plucked;                       /* dies away, or holds until its end */
+    struct note tune[16];
 } stations[] = {
-    {  89100, 52, true, 10, 0xb101, "LOW TIDE", "Low Tide: slow songs for the walk home" },
-    {  93700, 61, true, 11, 0xb102, "TIN ROOF", "Tin Roof: guitars, rain and more guitars" },
-    {  97500, 34, false, 1, 0xb103, "MOTH 975", "Moth 97.5: the news, read by lamplight" },
-    { 101900, 29, false, 0, 0, "", "" },
-    { 105300, 47, true, 14, 0xb104, "NINE OWL", "Nine Owl: string quartets until dawn" },
+    {  89100, 52, true, 10, 0xb101, "LOW TIDE", "Low Tide: slow songs for the walk home",
+      .26f, .15f, 60, true, { { 311, 900 }, { 277, 600 }, { 247, 1200 }, { 208, 1500 },
+        { 0, 600 }, { 247, 900 }, { 277, 600 }, { 233, 1800 }, { 0, 900 } } },
+    {  93700, 61, true, 11, 0xb102, "TIN ROOF", "Tin Roof: guitars, rain and more guitars",
+      .3f, .7f, 3, true, { { 147, 340 }, { 220, 340 }, { 294, 340 }, { 370, 680 },
+        { 294, 340 }, { 220, 680 }, { 131, 340 }, { 196, 340 }, { 262, 340 }, { 330, 680 },
+        { 262, 340 }, { 196, 680 } } },
+    {  97500, 34, false, 1, 0xb103, "MOTH 975", "Moth 97.5: the news, read by lamplight",
+      .22f, .8f, 25, false, { { 165, 170 }, { 185, 110 }, { 156, 240 }, { 0, 60 },
+        { 175, 130 }, { 165, 90 }, { 147, 310 }, { 0, 350 }, { 196, 150 }, { 175, 100 },
+        { 165, 120 }, { 185, 210 }, { 0, 50 }, { 156, 140 }, { 139, 380 }, { 0, 700 } } },
+    { 101900, 38, false, 15, 0xb105, "HUMANMUS", "Human Music: beeps, for humans",
+      .2f, 1, 3, false, { { 392, 250 }, { 0, 250 }, { 392, 250 }, { 0, 250 }, { 392, 250 },
+        { 0, 750 }, { 494, 250 }, { 0, 250 }, { 392, 250 }, { 0, 1250 } } },
+    { 105300, 47, true, 14, 0xb104, "NINE OWL", "Nine Owl: string quartets until dawn",
+      .2f, .6f, 400, false, { { 175, 2400 }, { 208, 2400 }, { 196, 2400 }, { 277, 3200 },
+        { 233, 2400 }, { 165, 3200 }, { 0, 800 } } },
+    { 107100, 29, false, 0, 0, "", "",
+      .22f, 0, 20, false, { { 349, 1500 }, { 0, 1500 }, { 415, 1500 }, { 0, 3500 } } },
 };
 
 struct rda5807 {
@@ -48,6 +71,8 @@ struct rda5807 {
     uint8_t high;                       /* the register's first byte */
     unsigned khz;                       /* 0: never tuned */
     uint64_t tuned;                     /* when the last tune ends, or ended */
+    uint64_t played;                    /* samples since the clock's zero */
+    uint32_t noise;
 };
 
 static bool on_air(const struct rda5807 *c)
@@ -117,6 +142,71 @@ static void look(struct rda5807 *c)
     }
 }
 
+/* Of a turn's 2^32 parts */
+static float sine(uint32_t phase)
+{
+    float x = (float)(int32_t)phase * 0x1p-31f, y = 4 * x * (1 - fabsf(x));
+    return y + .225f * (y * fabsf(y) - y);
+}
+
+/* Every station has been on since the clock's zero, whoever listens. */
+static void sound(struct i2c_device *d, uint64_t at, int16_t *out, unsigned frames,
+                  unsigned rate)
+{
+    struct rda5807 *c = (struct rda5807 *)d;
+    unsigned strength;
+    const struct station *t = heard(c, &strength);
+    uint64_t sample = (uint64_t)((double)at * 1e-9 * rate);
+
+    /* one after the other, though `at` is rounded */
+    if (sample > c->played + 2 || c->played > sample + 2)
+        c->played = sample;
+    sample = c->played;
+    c->played += frames;
+    if (!on_air(c) || !(c->reg[CONTROL] & UNMUTED)) {
+        memset(out, 0, frames * 4);
+        return;
+    }
+
+    const struct note *note = NULL;
+    uint32_t from = 0, length = 0, turn = 0;    /* the note's, in samples; phase a sample */
+    float edge = 0;
+    bool stereo = t && t->stereo && !(c->reg[CONTROL] & MONO);
+    float hiss = strength < 40 ? .02f * (float)(40 - strength) / 40 : 0;
+    if (t) {
+        uint32_t loop = 0;
+        for (unsigned i = 0; i < 16; i++)
+            loop += t->tune[i].ms * rate / 1000;
+        from = sample % loop;
+        note = t->tune;
+        edge = 1000 / ((float)t->edge_ms * (float)rate);
+    }
+    for (unsigned i = 0; i < frames; i++, from++) {
+        float v = 0, side = 0;
+        while (note && (!length || from >= length)) {   /* the next one */
+            if (length) {
+                from -= length;
+                note = note + 1 < t->tune + 16 && note[1].ms ? note + 1 : t->tune;
+            }
+            length = note->ms * rate / 1000;
+            turn = ((uint64_t)note->hz << 32) / rate;
+        }
+        if (note && note->hz) {
+            uint32_t phase = from * turn;
+            float rise = (float)from * edge, fall = (float)(length - from) * edge;
+            float left = 1 - (float)from / (float)length;
+            v = sine(phase) + t->colour * (sine(phase * 3) / 3 + sine(phase * 5) / 5);
+            v *= t->level * fminf(1, fminf(rise, fall)) * (t->plucked ? left * left : 1);
+            if (stereo)                 /* the notes from here and there */
+                side = (note - t->tune) % 2 ? .3f : -.3f;
+        }
+        c->noise = c->noise * 1664525 + 1013904223;
+        v += hiss * (float)(int32_t)c->noise * 0x1p-31f;
+        out[2 * i] = (int16_t)(v * (1 - side) * 32767);
+        out[2 * i + 1] = (int16_t)(v * (1 + side) * 32767);
+    }
+}
+
 static bool start(struct i2c_device *d, bool read)
 {
     struct rda5807 *c = (struct rda5807 *)d;
@@ -165,7 +255,7 @@ struct i2c_device *rda5807_new(const struct machine *m)
 {
     struct rda5807 *c = calloc(1, sizeof *c);
     c->bus = (struct i2c_device){ .address = RDA5807_ADDRESS, .start = start,
-                                  .write = write, .read = read };
+                                  .write = write, .read = read, .sound = sound };
     c->m = m;
     c->reg[CHIP_ID] = 0x5808;
     return &c->bus;

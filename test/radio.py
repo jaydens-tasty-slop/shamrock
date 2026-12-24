@@ -3,7 +3,8 @@
 """The FM radio: Rockbox's scan finds the stations of emu/rda5807.c and no
 others, and shows each with its strength, stereo and RDS; its seek stops at
 stations only, both ways and round the band's ends; an empty frequency is
-empty; and a song plays after it.
+empty; each station plays its own notes, in stereo where it should; the radio
+is silent when paused, muted or stopped; and a song plays after it, alone.
 
     test/radio.py PLAYER PACKAGE.tar.xz [OUT]
 
@@ -27,7 +28,7 @@ CONFIG = ("root menu order: radio,shortcuts,files\nfms: /.rockbox/wps/test.fms\n
           "backlight timeout: on\nbacklight timeout plugged: on\nvolume: 0\n")
 WHOLE = "%wd\n%V(0,0,-,-,-)\n"
 SHOWN = "%tf %?tm<scan|preset>\n%Ti of %Tc\n%tr %?ts<stereo|mono> %?tt<tuned|empty>\n%ty\n%tz\n"
-REGIONS = "%T(0,240,80,80,prev)\n%T(160,240,80,80,next)\n"
+REGIONS = "%T(0,240,80,80,prev)\n%T(160,240,80,80,next)\n%T(80,160,80,80,mute)\n"
 FIRST, LAST, STEP = 87500, 108000, 100      # the band, in Rockbox's default region
 NOISE = 6
 SONG = ["-f", "lavfi", "-i", "sine=440:duration=20"]
@@ -49,6 +50,10 @@ class Radio:
         if self.touch:
             return tap(200 if forward else 40, 280)
         return press("right" if forward else "left")
+
+    def pause(self) -> list[str]:
+        """Or muted: a skin's area can't pause the radio"""
+        return tap(120, 200) if self.touch else press("select")
 
     def run(self, name: str, skin: str, scan: bool, commands: list[str]) -> tuple[list[bytes], str]:
         """The pictures `fb` made, from the radio on, and what the player said"""
@@ -83,10 +88,26 @@ class Radio:
 
 def stations() -> list[dict]:
     """The table in the emulator's source"""
-    rows = re.findall(r'\{ *(\d+), (\d+), (true|false), *\d+, \w+, "(.*?)", "(.*?)" \}',
-                      (ROOT / "emu/rda5807.c").read_text())
-    return [{"khz": int(k), "strength": int(s), "stereo": st == "true", "name": n, "text": t}
-            for k, s, st, n, t in rows]
+    rows = re.findall(r'\{ *(\d+), (\d+), (true|false), *\d+, \w+, "(.*?)", "(.*?)",'
+                      r"[^{]*\{ (.*?) \} \}", (ROOT / "emu/rda5807.c").read_text(), re.DOTALL)
+    return [{"khz": int(k), "strength": int(s), "stereo": st == "true", "name": n, "text": t,
+             "notes": {int(hz) for hz in re.findall(r"\{ (\d+),", tune)} - {0}}
+            for k, s, st, n, t, tune in rows]
+
+
+def tones(sound: np.ndarray, hz: int) -> list[float]:
+    """The loudest frequency of every tenth of a second that isn't quiet"""
+    n, found = hz // 10, []
+    for at in range(0, len(sound) - n, n // 2):
+        part = sound[at:at + n]
+        if np.sqrt((part ** 2).mean()) > .015:
+            found.append(int(np.abs(np.fft.rfft(part * np.hanning(n), hz)).argmax()))
+    return found
+
+
+def share(found: list[float], notes: set[int]) -> float:
+    """How many of them are one of these notes"""
+    return sum(any(abs(f / n - 1) < .025 for n in notes) for f in found) / max(len(found), 1)
 
 
 def expected(khz: int, preset: int | None, count: int) -> str:
@@ -120,8 +141,26 @@ def main() -> int:
         walk += [*radio.step(False), *look]
         want = [expected(band[i], i, n) for i in presets]
 
+        # what each of them plays; then paused, on again, and stopped (by a key)
+        listen, recorded = ["run 40000"], []
+
+        def record(what: str, ms: int) -> None:
+            recorded.append(what)
+            listen.extend(["run 1000", f"wav {folder / what}.wav", f"run {ms}", "wav -"])
+        for i in range(n):
+            record(f"station-{i}", 9000)
+            listen += radio.step(True)
+        listen += radio.pause()
+        record("muted" if radio.touch else "paused", 2000)
+        listen += radio.pause()
+        record("on", 6000)
+        if not radio.touch:
+            listen += ["key up down", "run 1500", "key up up", "run 1000",
+                       *radio.answer(False)]     # "Save changes?"
+            record("stopped", 2000)
+
         # no scan: single steps, round the band's lower end too
-        steps, khz = look[:], [FIRST]
+        steps, khz = [*look, f"wav {folder / 'empty.wav'}", "run 2000", "wav -"], [FIRST]
         for forward in (True, False, False, True):
             steps += [*radio.step(forward), *look]
             at = khz[-1] + (STEP if forward else -STEP)
@@ -143,10 +182,11 @@ def main() -> int:
                   "fb"]
 
         runs = [pool.submit(radio.run, name, SHOWN, scan, commands) for name, scan, commands in
-                (("presets", True, walk), ("again", True, walk), ("band", False, steps))]
+                (("presets", True, walk), ("again", True, walk), ("band", False, steps),
+                 ("listen", True, listen))]
         texts = {t: pool.submit(radio.typed, f"typed-{i}", t)
                  for i, t in enumerate(dict.fromkeys(want))}
-        first, again, by_hand = (r.result()[0] for r in runs)
+        first, again, by_hand, _ = (r.result()[0] for r in runs)
         bad = 0
 
         def say(ok: bool, what: str) -> None:
@@ -161,6 +201,24 @@ def main() -> int:
             "each text has its own picture")
         say(not wrong, f"{len(want)} looks at the radio say what they should {wrong or ''}")
         say(first == again, "a second run gives the same pictures")
+        for i, s in enumerate(stations()):
+            file = folder / f"station-{i}.wav"
+            both = read(file)
+            found = tones(both.mean(axis=1), rate(file))
+            shares = [share(found, other["notes"]) for other in stations()]
+            played = [m for m in s["notes"] if share(found, {m}) > .03]
+            apart = bool((both[:, 0] != both[:, 1]).any())
+            say(shares[i] > .85 and max(shares) == shares[i] and shares.count(shares[i]) == 1
+                and len(played) > 1 and .05 < np.abs(both).max() < .5 and apart == s["stereo"],
+                f"{s['khz'] / 1000} plays its notes: {sorted(played)} Hz, {shares[i]:.0%} of "
+                f"them, peak {np.abs(both).max():.2f}")
+        quiet = {what: read(folder / f"{what}.wav") for what in recorded
+                 if what in ("paused", "muted", "stopped")}
+        say(all(np.abs(x).max(initial=0) < 1e-3 for x in quiet.values()), f"silent when {' and '.join(quiet)}")
+        say(bool(tones(read(folder / "on.wav").mean(axis=1), rate(folder / "on.wav"))),
+            "plays again after a pause")
+        hiss = float(np.sqrt((read(folder / "empty.wav") ** 2).mean()))
+        say(.0005 < hiss < .02, f"a soft noise where no station is: {hiss:.4f}")
         heard = read(wav)[:, 0]
         spectrum = np.abs(np.fft.rfft(heard * np.hanning(len(heard)))) ** 2
         tone = int(spectrum.argmax())

@@ -132,6 +132,8 @@ static void clocks(struct sl6801 *s)
 #define LCD(r)      (s->chip->lcd + (r))
 #define LCD_FIFO    LCD(0x30)
 #define DAC_FIFO    0x4000910cu
+#define AUX_INPUT   0x40009010u         /* the tuner's, left and right */
+#define AUX_ON      0x00030003u
 
 static void dma_line(struct sl6801 *s, unsigned ch)
 {
@@ -186,18 +188,21 @@ static void dma_start(struct sl6801 *s, unsigned ch)
         s->dac_end = from + n / 4 * 1000000000ull / rate;
         schedule(s, EV_DAC, s->dac_end);
     } else if (dst != LCD_FIFO && control & DMA_DST_MEM) {
-        uint8_t *to = guest_ptr(m, dst, n);         /* recording: silence */
-        if (to) {
-            memset(to, 0, n);
-            guest_wrote(m, dst, n);
-        }
         /* 16 bits from each channel, without a pause when armed again in time */
         unsigned channels = 0;
         for (unsigned i = 0; i < 4; i++)
             channels += (R(s, 0x40009220u + 0x30u * i) & 9) == 9;
         uint64_t from = m->now - s->adc_end < 1000 * US ? s->adc_end : m->now;
-        s->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull
-                            / sample_rate(s, 0x40009200u);
+        unsigned rate = sample_rate(s, 0x40009200u);
+        uint8_t *to = guest_ptr(m, dst, n);
+        if (to) {
+            if ((R(s, AUX_INPUT) & AUX_ON) == AUX_ON)
+                i2c_sound(s->i2c, from, to, n / 4, rate);
+            else
+                memset(to, 0, n);                   /* the microphone */
+            guest_wrote(m, dst, n);
+        }
+        s->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull / rate;
         schedule(s, EV_ADC, s->adc_end);
     }
     /* the LCD's channel waits for its controller */

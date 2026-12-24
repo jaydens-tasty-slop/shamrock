@@ -26,7 +26,7 @@ Its USB: the headless program connects the player to a USB/IP
 client on this PC, Linux's own among them, with Rockbox's USB stack and driver as they are
 (`docs/usb.md`).
 
-The radio (not on the YP4 and the M7) finds a few stations that don't exist, and plays no sound
+The radio (not on the YP4 and the M7) finds a few stations that don't exist, each playing a few notes
 (`test/radio.py`). Not there: the microphone (it records silence) and Bluetooth.
 Speeds are close to the player's, not exact, so don't use it to measure how fast
 the firmware is. The TS17's and TS28's caches aren't modelled: their code in flash and in the
@@ -78,7 +78,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     node test/embed.mjs ENGINE PLAYER PACKAGE   # the slim view in another site's page (?embed)
     test/card_file.py PLAYER PACKAGE   # the card's image, written again over an older one
     test/sound.py PLAYER PACKAGE    # decoded sound against ffmpeg's (numpy)
-    test/radio.py PLAYER PACKAGE    # the radio: scan, seek, names, a song after it
+    test/radio.py PLAYER PACKAGE    # the radio: scan, seek, names, sound, a song after it
     test/playlist.py PLAYER PACKAGE FOLDER   # the test files from the first song to the last
     test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
     test/window.py PLAYER PACKAGE   # the window, without a screen or a speaker (Pillow)
