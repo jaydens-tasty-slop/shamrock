@@ -60,17 +60,18 @@ async function* rest(address, at, size, signal) {
 
 // The bytes of a build's file: from here if it is here, else downloaded, or
 // the rest of it. keep: the user chose to keep it, so not finding room for it
-// is an error; else it is only fetched again next time. One package is in
+// is an error; else it is only fetched again next time. aside: used if it is here, but
+// not stored, so what is stays. One package is in
 // memory at a time (once: the emulator may have it, nobody else needs it), and one download of a build at a time.
 export const take = what => navigator.locks ? navigator.locks.request('build ' + idOf(what.file), () => fetchBuild(what)) : fetchBuild(what);
 
-async function fetchBuild({ build, playerId, full, file, address, keep = false, onProgress = () => {}, signal }) {
+async function fetchBuild({ build, playerId, full, file, address, keep = false, aside = false, onProgress = () => {}, signal }) {
   const { files: _, ...about } = build;
   const id = idOf(file), name = file.url.split('/').pop();
   address = new URL(address);
   if (file.sha256) address.search = file.sha256.slice(0, 16);   // not an older file of the same name from a cache
   let entry = await read('builds', s => s.get(id)).catch(() => null);
-  let stored = true;
+  let stored = !aside;
   const store = async what => {
     if (!stored) return;
     try { await change(what); } catch (e) {

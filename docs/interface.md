@@ -17,8 +17,8 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
   `bytes` holding them one after the other. A file is left out if the card lacks the file it
   `needs` (a book without Reader), a `model` if the card has it already. A card with extras
   is another card: keep what `saveCard()` gives apart.
-- `open`: null, or a plugin of the build that the player starts with, as `"apps/clock"`. It
-  is set up on the card, so don't keep that card.
+- `open`: null, or what the player starts with: `{ plugin, file }`, a plugin of the build as
+  `"apps/clock"` and, if it opens one, a file by its path on the card. It is set up on the card, so don't keep that card.
 - `card`: what `saveCard()` returned earlier for the same file, all of it, the
   newest of each `index`; or null for a fresh card: the build's own card files.
   The same file always unpacks to the same card.
@@ -63,6 +63,21 @@ player first.
   time. It works with every build that has the plugin; without it the page says so.
 - `&embed`: the player and its keys alone, for an `<iframe>` in any site's page. 340 x 600
   pixels hold every player. Nothing but the page and the build list is loaded before the tap.
+
+## Demos
+
+`/demo/NAME` opens one plugin, and `/demo/NAME?embed` is the same for a frame: for links from
+other sites, which need no change when a build, a path or an option here does.
+`tools/demos.py` holds the table and writes the pages when the site is published. Each takes the
+first of its players whose newest *release* has the plugin; if there is none, its page says so
+and leads to the full emulator. An unknown name is a 404. `/demo/demos.json` says what each
+name opens now.
+
+A demo has the player, a line on its keys, Restart and a link to the full emulator. It has its
+own copy of the page's files (`/demo/page/`), as the service worker of an earlier visit would
+give it old ones. Its card is thrown away and its build isn't kept, so what a visitor keeps
+here stays as it is. A name stays once a site links to it. `test/demos.mjs [SITE]` opens them
+all; publishing stops if one fails.
 
 ## Build list
 

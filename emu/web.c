@@ -35,7 +35,10 @@ const char *EXPORT(load_add)(const char *path, const uint8_t *p, unsigned n)
 int EXPORT(load_has)(const char *path) { return package_has(reader, path); }
 
 /* Start with that plugin: after all other files. */
-const char *EXPORT(load_open)(const char *plugin) { return package_open(reader, plugin); }
+const char *EXPORT(load_open)(const char *plugin, const char *file)
+{
+    return package_open(reader, plugin, file);
+}
 
 static void on_audio(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate)
 {

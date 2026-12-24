@@ -73,6 +73,7 @@ Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
     test/cpu_vs_qemu.py             # the CPU against QEMU's, instruction by instruction
     node test/card.mjs PACKAGE      # the card's saved changes
     test/open.py PLAYER PACKAGE...     # a link opens a plugin (?open)
+    node test/demos.mjs [SITE]         # opens every demo; test/demo.mjs ENGINE: their pages
     node test/embed.mjs ENGINE PLAYER PACKAGE   # the slim view in another site's page (?embed)
     test/card_file.py PLAYER PACKAGE   # the card's image, written again over an older one
     test/sound.py PLAYER PACKAGE    # decoded sound against ffmpeg's (numpy)

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-NOT_THE_PAGE = {"fake", "builds", "builds.json", "sw.js", "version.js"}
+NOT_THE_PAGE = {"fake", "builds", "builds.json", "sw.js", "version.js", "demo", "404.html"}
 
 
 def main() -> None:

@@ -30,10 +30,11 @@ static void usage(void)
     fprintf(stderr,
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH] [add=/CARD/PATH=FILE]...\n"
-        "                [open=PLUGIN] [gdb=PORT] [usbip=PORT] [window=SCALE]\n"
+        "                [open=PLUGIN[:/CARD/PATH]] [gdb=PORT] [usbip=PORT] [window=SCALE]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "time: the player's clock at the start, seconds since 1970, local.\n"
-        "open: the package's player starts with that plugin, for example apps/clock.\n"
+        "open: the package's player starts with that plugin, for example apps/clock,\n"
+        "  and it with that file.\n"
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
         "usbip: the USB cable leads to a PC there, 127.0.0.1:PORT (docs/usb.md).\n"
         "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
@@ -493,7 +494,12 @@ int main(int argc, char **argv)
             free(d);
         }
         if ((value = option(argc, argv, "open")))
-            package_open(r, value);
+        {
+            const char *file = strchr(value, ':');
+            char *plugin = strndup(value, strcspn(value, ":"));
+            package_open(r, plugin, file ? file + 1 : "");
+            free(plugin);
+        }
         error = package_end(r, &p);
     } else {
         p.flash_size = session_flash_size;

@@ -3,4 +3,5 @@ __pycache__/
 web/builds/
 web/builds.json
 web/emu/shamrock.wasm
+web/demo/
 web/version.js

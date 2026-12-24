@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The demos: /demo/NAME opens one plugin on a public release, for links and
+frames in other sites (docs/interface.md, Demos). Run it after tools/builds.py.
+
+    tools/demos.py [--dev]          writes web/demo/; --dev: dev builds count, too
+
+A name stays once it is published; what is behind it may change. Each demo runs
+on the first of its players whose newest release has the plugin; without one
+its page says so. test/demos.mjs opens them all."""
+
+import argparse
+import html
+import json
+import shutil
+import tarfile
+from pathlib import Path
+
+from builds import WEB, entry, read
+
+OUT = WEB / "demo"
+THE_PAGE = ("app.js audio-worklet.js card.js icon.svg keep.js offline.js players.js shelf.js "
+            "speed-test.js style.css emu").split()
+TOUCH = {"ts28", "yp3-t28m"}
+PAD = "The pad is on the screen."
+RING = "The ring is up, down, left and right, its middle OK."
+
+# name: title, plugin, players in order, and where it says more than "tap" and
+# RING: touch and keys. file: what it opens, the first of the test music and books
+# whose path starts so. since: older builds have another plugin of that name
+TS28, YP3 = ["ts28", "yp3"], ["yp3", "ts28"]
+DEMOS = {
+    "clock": ("Clock", "apps/clock", TS28, {
+        "touch": "Swipe across the clock for the next look.", "keys": "Up and Down change the look.",
+        "since": "2026-12-23"}),
+    "reader": ("Reader", "apps/reader", TS28, {
+        "touch": "Tap a side to turn the page.", "keys": "Left and Right turn the page.",
+        "file": "Books/"}),
+    "solitaire": ("Solitaire", "games/solitaire", TS28, {"since": "2026-12-23"}),
+    "rockgpt": ("RockGPT", "apps/rockgpt", YP3, {}),
+    "rockcraft": ("RockCraft", "games/rockcraft", YP3, {}),
+    "rocktrack": ("RockTrack", "apps/rocktrack", TS28, {}),
+    "anarch": ("Anarch", "games/anarch", YP3, {"touch": PAD}),
+    "celeste": ("Celeste", "games/celeste", YP3, {"touch": PAD}),
+    "microcity": ("MicroCity", "games/microcity", TS28, {}),
+    "prizmracing": ("PRIZM Racing", "games/prizmracing", YP3, {"touch": PAD}),
+    "rumblo": ("RUMBLO", "games/rumblo", YP3, {"touch": PAD}),
+    "spout": ("Spout", "games/spout", TS28, {"touch": "Hold a finger where to fly."}),
+    "tanks": ("Tanks!", "games/tanks", YP3, {"touch": PAD}),
+    "terrario": ("Terrario", "games/terrario", YP3, {"touch": PAD}),
+    "raytrace": ("Raytracer", "demos/raytrace", TS28, {}),
+    "jetisland": ("Jet Island", "demos/jetisland", TS28, {}),
+    "rock88": ("Rock88", "demos/rock88", TS28, {}),
+}
+
+
+def rocks(package: Path) -> set[str]:
+    with tarfile.open(package) as t:
+        return {n.split(".rockbox/rocks/", 1)[1].removesuffix(".rock") for n in t.getnames()
+                if ".rockbox/rocks/" in n and n.endswith(".rock")}
+
+
+def card_file(name: str, start: str, extras: dict) -> dict:
+    """The first of the test music and books whose path begins with START, as a
+    smaller download of the same kind"""
+    out, at = OUT / f"{name}.bin", 0
+    for item in extras["files"]:
+        if item["path"].startswith(start):
+            out.write_bytes((WEB / extras["url"]).read_bytes()[at:at + item["size"]])
+            return entry(out) | {"files": [item]}
+        at += item["size"]
+    raise SystemExit(f"{name}: nothing in the test music and books begins with {start}")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dev", action="store_true")
+    kinds = {"release", "dev"} if p.parse_args().dev else {"release"}
+    listed = read()
+    shutil.rmtree(OUT, ignore_errors=True)
+    (OUT / "page").mkdir(parents=True)
+    for name in THE_PAGE:
+        copy = shutil.copytree if (WEB / name).is_dir() else shutil.copyfile
+        copy(WEB / name, OUT / "page" / name)
+    newest = {}
+    for b in listed["builds"]:                          # the newest first
+        for player, file in b["files"].items():
+            if b["kind"] in kinds and player not in newest:
+                newest[player] = b, rocks(WEB / file["url"])
+    index = (WEB / "index.html").read_text()
+    demos = {}
+    for name, (title, plugin, players, more) in DEMOS.items():
+        demo = {"title": title, "open": {"plugin": plugin}}
+        player = next((p for p in players if p in newest and plugin in newest[p][1]
+                       and newest[p][0]["date"] >= more.get("since", "")), None)
+        if player:
+            touch = player in TOUCH
+            demo |= {"player": player, "build": newest[player][0]["id"],
+                     "keys": more.get("touch" if touch else "keys", "" if touch else RING)}
+            if "file" in more:
+                demo["extras"] = card_file(name, more["file"], listed["extras"])
+                demo["open"]["file"] = "/" + demo["extras"]["files"][0]["path"]
+        demos[name] = demo
+        page = index.replace('<html lang="en">', f'<html lang="en" data-root="../" data-demo="{html.escape(json.dumps(demo))}">\n', 1)
+        page = page.replace("<head>\n", '<head>\n<base href="page/">\n', 1)
+        page = page.replace("<title>Shamrock: Rockbox in your browser</title>",
+                            f"<title>{html.escape(title)}: Shamrock</title>", 1)
+        page = "".join(line + "\n" for line in page.splitlines()
+                       if 'rel="manifest"' not in line and "apple-" not in line)
+        (OUT / f"{name}.html").write_text(page)
+        print(f"{name}: " + (f"{player} {demo['build']}" if player else f"no {'build' if len(kinds) > 1 else 'release'} has it"))
+    (OUT / "demos.json").write_text(json.dumps(demos, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main()

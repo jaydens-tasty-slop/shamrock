@@ -64,7 +64,7 @@ async function start({ player, file, extras, open, card, epoch }) {
   }
   x.shamrock_dealloc(p);
   if (extras) addExtras(extras);
-  if (open) check(withText(open, x.load_open));
+  if (open) check(withText(open.plugin, plugin => withText(open.file ?? '', file => x.load_open(plugin, file))));
   check(withText(player, name => x.start(name, epoch)));
   if (card) restoreCard(card);
   postMessage({ type: 'ready' });

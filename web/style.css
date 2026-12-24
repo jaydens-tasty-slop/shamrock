@@ -100,6 +100,13 @@ fieldset label:has(:focus-visible) { outline: 2px solid var(--accent); }
 .file { display: grid; place-items: center; min-height: 50px; border: 1px dashed #4d6256; border-radius: 12px; cursor: pointer; }
 .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 
+/* A demo: one plugin, without the choice of players and builds */
+.demo > header, .demo > #dev-note, .demo > #help { display: none; }
+#demo { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 20px; padding: 6px 14px; font-size: .9rem; }
+#demo p { flex: 0 0 100%; margin: 0; text-align: center; color: var(--dim); }
+#demo b { color: var(--fg); }
+#demo button, #demo a { display: grid; place-items: center; min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--accent); }
+
 /* In another page's frame: the player and its keys alone. Until it starts, a
    finger on it scrolls that page. */
 .embed > :not(#player) { display: none; }

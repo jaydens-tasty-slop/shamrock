@@ -20,10 +20,10 @@ export async function startServer() {
     if (server.held && p.endsWith(server.held)) await new Promise(done => { server.release = done; });
     try {
       const name = p.replace(/^\/sub/, '').replace(/\/$/, '/index.html');
-      const all = Buffer.from(server.serve[name] ?? await readFile(path.join(WEB, name)));
+      const all = Buffer.from(server.serve[name] ?? await readFile(path.join(WEB, name)).catch(() => readFile(path.join(WEB, name + '.html'))));     // as GitHub Pages
       const range = /^bytes=(\d+)-$/.exec(q.headers.range ?? ''), from = range ? +range[1] : 0;
       if (range) server.ranges.push(from);
-      const body = all.subarray(from), headers = { 'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Content-Length': body.length };
+      const body = all.subarray(from), headers = { 'Content-Type': TYPES[path.extname(name)] || (path.extname(name) ? 'application/octet-stream' : 'text/html'), 'Content-Length': body.length };
       if (range) headers['Content-Range'] = `bytes ${from}-${all.length - 1}/${all.length}`;
       r.writeHead(range ? 206 : 200, headers);
       const cut = server.cut[name];
@@ -35,7 +35,7 @@ export async function startServer() {
       }
       server.sent += body.length;
       r.end(body);
-    } catch { r.writeHead(404).end(); }
+    } catch { r.writeHead(404, { 'Content-Type': 'text/html' }).end(await readFile(path.join(WEB, '404.html'))); }
   }).listen(0, '127.0.0.1');
   await new Promise(r => http.on('listening', r));
   server.http = http;

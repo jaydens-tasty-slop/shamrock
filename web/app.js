@@ -10,12 +10,16 @@ const params = new URLSearchParams(location.search);
 // ?embed: the player and its keys alone, for a frame in another page.
 const EMBED = params.has('embed');
 document.body.classList.toggle('embed', EMBED);
+// A page of tools/demos.py: one plugin of a release, and nothing that is kept here is touched.
+const DEMO = JSON.parse(document.documentElement.dataset.demo ?? 'null');
+document.body.classList.toggle('demo', !!DEMO);
+const ROOT = new URL(document.documentElement.dataset.root ?? './', location.href);
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
 // ?fake: the test picture, whatever is installed.
 const EMULATOR = params.has('fake') ? './fake/emulator.js' : './emu/emulator.js';
 
 // File URLs in the list are relative to it.
-const LIST = new URL(params.has('fake') ? 'fake/builds.json' : 'builds.json', location.href);
+const LIST = new URL(params.has('fake') ? 'fake/builds.json' : 'builds.json', ROOT);
 
 let builds = [];
 let extras = null;      // test music and books, from the list
@@ -38,7 +42,7 @@ function fitScreen() {
   if (desktop) {
     w = innerWidth - 80 - beside;
     h = innerHeight - below - $('dev-note').offsetHeight - document.querySelector('header').offsetHeight -
-        $('help').offsetHeight - (row ? 76 : 98);          // the body's padding, the gap, the help's margin
+        $('help').offsetHeight - $('demo').offsetHeight - (row ? 76 : 98);          // the body's padding, the gap, the help's margin
   } else {
     w = box.width - 8 - beside;
     h = box.height - (row ? 16 : below + (strips ? 68 : 24));
@@ -408,10 +412,10 @@ const packageOf = ({ build, playerId, full }) => {
 // The test music and books, if they are wanted on the cards. A player starts
 // without them if they can't be had now.
 async function wantedExtras(live) {
-  if (!extras || !extrasOn()) return null;
+  if (!extras || !DEMO && !extrasOn()) return null;
   try {
-    const { bytes } = await take({ ...asBuild(extras), address: new URL(extras.url, LIST), keep: true,
-      onProgress: got => live() && overlay('Loading', `Test music and books, ${MB(got)} of ${MB(extras.size)} MB`, { progress: got / extras.size }) });
+    const { bytes } = await take({ ...asBuild(extras), address: new URL(extras.url, LIST), keep: !DEMO, aside: !!DEMO,
+      onProgress: got => live() && overlay('Loading', `${DEMO ? 'Its files' : 'Test music and books'}, ${MB(got)} of ${MB(extras.size)} MB`, { progress: got / extras.size }) });
     return { bytes, files: extras.files };
   } catch (e) {
     console.warn('No test music:', e);
@@ -434,7 +438,7 @@ async function start() {
     overlay('Loading', '', { progress: 0 });
     note('');
     const from = job.build && packageOf(job);
-    const file = job.file || await take({ ...job, file: from, address: new URL(from.url, LIST),
+    const file = job.file || await take({ ...job, file: from, address: new URL(from.url, LIST), aside: !!DEMO,
       onProgress: got => live() && overlay('Loading', `Downloading, ${MB(got)} of ${MB(from.size)} MB`, { progress: got / from.size }) });
     if (!live()) return;
     await letGo;                // the last player's card is still being saved
@@ -462,7 +466,7 @@ async function start() {
     if (document.hidden) setPaused(true);
   } catch (err) {
     console.error(err);
-    const here = live() && err.cause && await keptOf(job);
+    const here = live() && !DEMO && err.cause && await keptOf(job);
     if (here && live()) {
       choose(here, { push: false });
       again = `${job.build.title} can't be downloaded now, so this is the build you kept.`;
@@ -512,10 +516,33 @@ function setPaused(on) {
   if (on) { $('speed').textContent = ''; overlay('Paused', 'Tap to go on'); } else overlay(null);
 }
 
+// ---- A demo ----------------------------------------------------------------
+
+let gone = false;               // no release has it
+const fullPage = () => new URL(current?.build ? linkTo(current.build, current.playerId) : './', ROOT).href;
+function setUpDemo() {
+  const { title, keys, player = 'yp3', build: id, open } = DEMO;
+  const build = builds.find(b => b.id === id) ?? builds.find(b => b.kind === 'release' && b.files[player]);
+  gone = !DEMO.player || !build;
+  extras = DEMO.extras ?? null;
+  $('demo').hidden = EMBED;
+  $('demo-title').textContent = title;
+  $('demo-keys').textContent = keys ?? '';
+  $('demo-restart').hidden = gone;
+  choose({ playerId: player, build: gone ? undefined : build, open }, { push: false });
+  $('demo-full').href = fullPage();
+  if (gone) overlay(`${title} isn't here now`, 'Tap to open the full emulator.');
+}
+$('demo-restart').addEventListener('click', () => {
+  if (starting) return;
+  choose({ ...current }, { push: false });
+  start();
+});
+
 function ready() {
   const p = PLAYERS[current.playerId];
   const size = current.build ? `, ${MB(packageOf(current).size)} MB` : '';
-  overlay('Tap to start', `${p.title}, with sound${size}`);
+  overlay('Tap to start', `${DEMO ? `${DEMO.title} on the ` : ''}${p.title}, with sound${size}`);
 }
 
 // ---- Picking a build -------------------------------------------------------
@@ -647,16 +674,30 @@ $('file').addEventListener('change', async e => {
   choose({ playerId: current.playerId, file: { name: f.name, bytes } });
   $('picker').close();
 });
-$('start').addEventListener('click', () => current?.build || current?.file ? start() : $('picker').showModal());
+$('start').addEventListener('click', () => gone ? window.open(fullPage(), '_blank', 'noopener') : current?.build || current?.file ? start() : $('picker').showModal());
 $('pause').addEventListener('click', () => setPaused(true));
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 addEventListener('blur', releaseAll);
 addEventListener('pagehide', () => setPaused(true));
 addEventListener('resize', () => current && fitScreen());
 
+// What the page shows first: the address's build, the last one, or the newest release
+function pickFirst() {
+  let playerId = params.get('player');
+  const wanted = builds.find(b => params.get('build') === 'latest' ? !playerId || b.files[playerId] : b.id === params.get('build'));
+  const open = /^[\w-]+(\/[\w-]+)+$/.exec(params.get('open') ?? '')?.[0];      // a plugin, as apps/clock
+  if (!Object.hasOwn(PLAYERS, playerId ?? '')) playerId = wanted ? Object.keys(wanted.files)[0] : 'yp3';
+  const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : builds.find(b => b.kind === 'release' && b.files[playerId]) ?? builds.find(b => b.files[playerId]);
+  const missing = params.get('build') && !wanted && !fromLast;
+  choose({ playerId, build: missing ? undefined : build, full: params.has('full'), open: open && { plugin: open } }, { push: false });
+  if (listError) overlay('No list of builds', listError, { error: true });
+  else if (missing) overlay('That build is gone', 'Only the newest dev builds are kept. Tap to pick another.', { error: true });
+  else if (sessionStorage.getItem(UPDATED)) overlay('Updated. Tap again to start', $('start-sub').textContent);
+}
+
 // ---- Go --------------------------------------------------------------------
 
-if (!EMBED) await goOffline();
+if (!EMBED && !DEMO) await goOffline();
 self.caches?.delete('builds').catch(() => {});         // where builds were before shelf.js
 let listError = '';
 try {
@@ -674,19 +715,11 @@ setUpKeeping({ list: LIST, builds: () => builds, current: () => current, extras:
 // A start without an address of its own goes on with the last build.
 let last = '';
 try { last = localStorage.getItem(LAST) ?? ''; } catch { /* the first one, then */ }
-if (!EMBED && !params.has('build') && !params.has('player') && last)
+if (!EMBED && !DEMO && !params.has('build') && !params.has('player') && last)
   for (const [k, v] of new URLSearchParams(last)) if (['build', 'player', 'full'].includes(k)) params.set(k, v);
 const fromLast = !new URLSearchParams(location.search).has('build');
 
-let playerId = params.get('player');
-const wanted = builds.find(b => params.get('build') === 'latest' ? !playerId || b.files[playerId] : b.id === params.get('build'));
-const open = /^[\w-]+(\/[\w-]+)+$/.exec(params.get('open') ?? '')?.[0];      // a plugin, as apps/clock
-if (!Object.hasOwn(PLAYERS, playerId ?? '')) playerId = wanted ? Object.keys(wanted.files)[0] : 'yp3';
-const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : builds.find(b => b.kind === 'release' && b.files[playerId]) ?? builds.find(b => b.files[playerId]);
-const missing = params.get('build') && !wanted && !fromLast;
-choose({ playerId, build: missing ? undefined : build, full: params.has('full'), open }, { push: false });
-if (listError) overlay('No list of builds', listError, { error: true });
-else if (missing) overlay('That build is gone', 'Only the newest dev builds are kept. Tap to pick another.', { error: true });
-else if (sessionStorage.getItem(UPDATED)) overlay('Updated. Tap again to start', $('start-sub').textContent);
+if (DEMO) setUpDemo();
+else pickFirst();
 sessionStorage.removeItem(UPDATED);
 requestAnimationFrame(loop);
