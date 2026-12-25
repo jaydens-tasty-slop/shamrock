@@ -49,6 +49,7 @@ static void usage(void)
         "  panel             its width, height and the radius of the glass's corners, which\n"
         "                    hide some of what fb shows\n"
         "  peek ADDR LEN FILE   guest RAM; poke ADDR FILE\n"
+        "  cpu PERCENT          a slower CPU, 10 to 100: its clock, sound and screen keep pace\n"
         "  wav FILE | wav -  record the sound; stop\n"
         "  trap ADDR FILE    the guest function there no longer runs: the text it is\n"
         "                    given (r0, r1 bytes) goes to the end of FILE\n"
@@ -391,6 +392,13 @@ static const char *command(char *line)
         for (unsigned i = 0; i < 17; i++)
             printf(" %08x", r[i]);
         puts("");
+    } else if (!strcmp(word[0], "cpu") && n == 2) {
+        int percent = atoi(word[1]);
+        if (percent < 10 || percent > 100)
+            return "a CPU of 10 to 100 percent";
+        s.m->cpu_percent = percent;
+        s.m->clock_changed = true;
+        puts("ok");
     } else if (!strcmp(word[0], "stats")) {
         printf("ok instructions=%llu guest_ms=%.3f idle_ms=%.3f host_ms=%.1f\n",
                (unsigned long long)cpu_instructions(s.cpu), s.m->now / 1e6,
