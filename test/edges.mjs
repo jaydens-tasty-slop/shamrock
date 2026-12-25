@@ -110,7 +110,7 @@ async function once(name, height, inset) {
     await page.touchscreen.tap(...on(120, 160));
     await page.waitForFunction(() => document.getElementById('start').hidden, null, { timeout: 60000 });
     console.log(`edges: ${name}: started after ${Math.round((Date.now() - began) / 1000)} s`);
-    await page.waitForTimeout(player === 'ts28' ? 9000 : 19000); await still();
+    await page.waitForTimeout(9000); await still();
     await tap(90, 36);                  // closes a new card's welcome screen
     await still(1000); await shot('menu');
     for (const [x, y] of SONG) { await tap(x, y); await page.waitForTimeout(1500); await shot('song'); }

@@ -48,7 +48,7 @@ try {
   await go('?player=' + player);
   const from = await js(`document.querySelector('#list-dev [aria-current]').textContent`);
   check('the list says what it was built from: ' + from, from.includes('master 0123456789'));
-  await boot(18000); await shot('touch-1-welcome');
+  await boot(8000); await shot('touch-1-welcome');
   await tapAt(90, TITLE);              // closes a new card's welcome screen; on the menu's title, nothing
   await shot('touch-2-home');
   const home = await picture();

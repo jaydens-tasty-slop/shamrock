@@ -59,7 +59,7 @@ try {
       check('a plugin that is not in the build: the page says so', (await text()).includes('This build has no plugin apps/nothing.'), await text());
     } else {
       await frame.waitForFunction(() => document.getElementById('start').hidden, null, { timeout: 60000 });
-      await page.waitForTimeout(player === 'ts28' ? 12000 : 20000);
+      await page.waitForTimeout(12000);
       const picture = () => frame.evaluate(() => { const c = document.getElementById('screen'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (const v of d) h = h * 31 + v | 0; return h; });
       seen[plugin] = await picture();
       await page.screenshot({ path: OUT ? path.join(OUT, `embed-${engine}-${player}-${path.basename(plugin)}-1.png`) : undefined });

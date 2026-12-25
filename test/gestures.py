@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WIDTH, HEIGHT, STATUS_BAR = 240, 320, 26
-BOOT_MS = {"yp3-t28m": 18000, "ts28": 8000}
+BOOT_MS = 8000       # the screen goes dark at 17 s, and a tap then only lights it
 STEP = 8                # ms between a stroke's points
 
 
@@ -50,7 +50,7 @@ STEPS = {
 def wrong(player: str, package: str, later: int) -> list[str]:
     """What went wrong with everything LATER ms later"""
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
-        lines = [f"run {BOOT_MS[player] + later}"]
+        lines = [f"run {BOOT_MS + later}"]
         for name, does in STEPS.items():
             lines += [*does, f"fb {folder}/{name.replace(' ', '-')}"]
         r = subprocess.run([ROOT / "build/shamrock", player, f"package={package}", "time=1766430000"],
