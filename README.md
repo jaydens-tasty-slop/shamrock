@@ -64,7 +64,11 @@ own open drivers use.
 `build/shamrock` without arguments prints its commands. `cpu PERCENT` slows the CPU
 alone, for a guess at what a TS17 or TS28, faster here than the player, has to spare. arb
 takes 50 for them. That is from one point only: an MPEG-1 video that keeps the CPU 52 %
-busy here and 95 % on a real TS17. Nothing has been measured on a TS28, nor with other code. `trap` and `call` let a
+busy here and 95 % on a real TS17. Nothing has been measured on a TS28, nor with other code. The YP3
+needs no such guess: 86 songs and settings, played by one build here and on a real YP3-A,
+left the CPU idle for the same share within 3 points in all but 4, and 0.5 points less there
+on average; the same ten were too slow. The equalizer and the bass boost cost more here than there, by
+up to 6 points. The YP4 is slower here: the real one had 5 points more to spare on average. `trap` and `call` let a
 host talk to the firmware's own functions: `test/shell.py` uses them in place of a
 USB serial port, to type into the shell that Rockbox's dev builds have.
 
