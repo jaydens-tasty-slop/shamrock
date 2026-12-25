@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -169,12 +170,22 @@ def check_theme(player: str, source: Path, card: Path) -> None:
 
 
 def check_private(package: Path) -> None:
-    """Nothing in the package names this PC's folders."""
-    home = str(Path.home()).encode()
+    """Nothing in the package, its zips' files included, names this PC's
+    folders or its user."""
+    home = Path.home()
+    private = re.compile(rb"%b|(?<![a-z0-9])%b(?![a-z0-9])" % (
+        re.escape(str(home).encode()), re.escape(home.name.encode())), re.IGNORECASE)
+    named = []
     with tarfile.open(package) as t:
-        named = [m.name for m in t if m.isfile() and home in t.extractfile(m).read()]
+        for m in t:
+            data = [m.name.encode(), t.extractfile(m).read() if m.isfile() else b""]
+            if zipfile.is_zipfile(io.BytesIO(data[1])):
+                with zipfile.ZipFile(io.BytesIO(data[1])) as z:
+                    data += [z.read(n) for n in z.namelist()]
+            if any(map(private.search, data)):
+                named.append(m.name)
     if named:
-        raise SystemExit(f"{home.decode()} is in {', '.join(named)}")
+        raise SystemExit(f"{home} or its user's name is in {', '.join(named)}")
 
 
 def write_package(out: Path, manifest: str, at: int, flash: bytes, card: Path, epoch: int) -> None:
