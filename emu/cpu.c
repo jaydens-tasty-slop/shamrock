@@ -1851,6 +1851,7 @@ void cpu_reset(struct cpu *c)
     c->vtor = m->vtor;
     c->primask = 1;
     c->ccr = 0x200;
+    memset(c->priority + SYSTICK, m->irq_priority, sizeof c->priority - SYSTICK);
     c->fpccr = ASPEN | LSPEN;
     c->enabled[0] = 1u << NMI | 1u << HARDFAULT | 1u << SVCALL | 1u << DEBUGMON |
                     1u << PENDSV | 1u << SYSTICK;

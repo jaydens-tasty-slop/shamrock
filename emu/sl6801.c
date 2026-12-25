@@ -953,6 +953,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->vtor = RAM_BASE;
     m->cpuid = 0x410fc241u;
     m->irqs = 128;
+    m->irq_priority = 0xf0;             /* so none interrupts another until its driver says so */
     m->systick_ref_hz = 1000000;
     m->rom_size = s->chip->rom_size;
     m->rom_call = board->sl6806 ? rom_call : NULL;
