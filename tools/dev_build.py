@@ -30,11 +30,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FLASH = 2 * 1024 * 1024
-FIRM, CODECS, END = 0xE000, 0xE0000, 0x150000   # as the source's tools/yp3/package.py
+# A build names where its codecs go in the flash (a CPU address); an older one doesn't
+XIP, AREA_MARK = 0xC00000, "__xip_codec_area"
+# The SL6801's players: the firmware, the codecs' place in such an older build, and their size
+FIRM, CODECS, AREA = 0xE000, 0xE0000, 0x70000
 # The SL6806's players: the firmware, by board, and the codecs, 1 MiB
 SL6806_FIRM, SL6806_AREA = {"yp4": 0x10000, "m7": 0xC000, "d30": 0x10000}, 0x100000
-# A build names where they go (a CPU address); one from before 2026-12-23 has them here
-SL6806_MARK, SL6806_XIP, SL6806_CODECS = "__xip_codec_area", 0xC00000, 0x100000
+SL6806_CODECS = 0x100000    # before 2026-12-23
 # The Lark chip's players: a rescue stub, which no package has, then Rockbox
 LARK_STUB, LARK_FIRM, LARK_END = 0x14000, 0x15000, 0x1BB000
 RAM_MB = {"yp3": 1, "yp3t28m": 1, "yp4": 1, "m7": 1, "d30": 1, "ts17": 4, "ts28": 4}
@@ -120,6 +122,13 @@ class Build:
         shutil.rmtree(card / ".rockbox/debug", ignore_errors=True)     # the link map
         return elf, codecs, card
 
+    def codec_area(self, elf: Path, older: int) -> int:
+        """Where the codecs go in the flash; OLDER: in a build that doesn't say"""
+        symbols = subprocess.run([f"{self.cc}nm", elf], check=True, text=True,
+                                 stdout=subprocess.PIPE).stdout
+        mark = re.search(rf"^(\w+) \w {AREA_MARK}$", symbols, re.MULTILINE)
+        return int(mark[1], 16) - XIP if mark else older
+
     def flash(self, elf: Path, codecs: Path | None) -> tuple[int, bytes]:
         """Where the firmware goes in the flash, and what"""
         if codecs is None:
@@ -134,10 +143,7 @@ class Build:
             self.run([sys.executable, self.source / "tools/yp3/package.py",
                       "--board", self.player, elf, out])
             image, data = out.read_bytes(), codecs.read_bytes()
-            symbols = subprocess.run([f"{self.cc}nm", elf], check=True, text=True,
-                                     stdout=subprocess.PIPE).stdout
-            mark = re.search(rf"^(\w+) \w {SL6806_MARK}$", symbols, re.MULTILINE)
-            at = int(mark[1], 16) - SL6806_XIP if mark else SL6806_CODECS
+            at = self.codec_area(elf, SL6806_CODECS)
             if firm + len(image) > at or len(data) > SL6806_AREA:
                 raise SystemExit("the firmware or the codecs don't fit")
             return firm, image.ljust(at - firm, b"\xff") + data
@@ -145,10 +151,11 @@ class Build:
         erased.write_bytes(b"\xff" * FLASH)
         self.run([sys.executable, self.source / "tools/yp3/package.py", elf, erased, out])
         image, data = bytearray(out.read_bytes()), codecs.read_bytes()
-        if CODECS + len(data) > END:
+        at = self.codec_area(elf, CODECS)
+        if len(data) > AREA:
             raise SystemExit("the codecs don't fit")
-        image[CODECS:CODECS + len(data)] = data
-        return FIRM, bytes(image[FIRM:END])
+        image[at:at + AREA] = data.ljust(AREA, b"\xff")
+        return FIRM, bytes(image[FIRM:at + AREA])
 
 
 def check_theme(player: str, source: Path, card: Path) -> None:
