@@ -29,7 +29,8 @@ WHOLE_MS, PAUSED_MS = 10000, 12
 FORMATS = {"wav": ([], 75), "flac": ([], 75), "mp3": (["-b:a", "192k"], 60),
            "ogg": (["-c:a", "libvorbis", "-q:a", "6"], 60),
            "m4a": (["-c:a", "aac", "-b:a", "192k"], 60),
-           "opus": (["-c:a", "libopus", "-b:a", "128k"], 40)}
+           # pages of half a second: with ffmpeg's 1 s ones this signal is at the YP3s' limit, 28 KB
+           "opus": (["-c:a", "libopus", "-b:a", "128k", "-page_duration", "500000"], 40)}
 
 
 

@@ -239,16 +239,18 @@ def main() -> None:
 
     name = f"shamrock-dev-source-{version}"
     source = out / f"{name}.tar.xz"
-    make_source(args.rockbox, commit, name, source)
     work = ROOT / "build/dev-work"
     tree = work / version
-    if not tree.exists():
-        fresh = work / f"{version}.new"
-        if fresh.exists():
-            shutil.rmtree(fresh)
-        fresh.mkdir(parents=True)
-        subprocess.run(["tar", "-xf", source, "-C", fresh, "--strip-components=1"], check=True)
-        fresh.rename(tree)
+    with (out / ".source.lock").open("w") as one:       # for the builds of all players
+        fcntl.flock(one, fcntl.LOCK_EX)
+        make_source(args.rockbox, commit, name, source)
+        if not tree.exists():
+            fresh = work / f"{version}.new"
+            if fresh.exists():
+                shutil.rmtree(fresh)
+            fresh.mkdir(parents=True)
+            subprocess.run(["tar", "-xf", source, "-C", fresh, "--strip-components=1"], check=True)
+            fresh.rename(tree)
 
     build = Build(args, version, epoch, tree, work / f"{version}-{args.player}")
     elf, codecs, card = build.everything()
