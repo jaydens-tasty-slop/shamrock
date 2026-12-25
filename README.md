@@ -61,7 +61,10 @@ own open drivers use.
     tools/fetch-release.sh d6e563558b-261222 yp3
     python3 -m http.server -d web
 
-`build/shamrock` without arguments prints its commands. `trap` and `call` let a
+`build/shamrock` without arguments prints its commands. `cpu PERCENT` slows the CPU
+alone, for a guess at what a TS17 or TS28, faster here than the player, has to spare. arb
+takes 50 for them. That is from one point only: an MPEG-1 video that keeps the CPU 52 %
+busy here and 95 % on a real TS17. Nothing has been measured on a TS28, nor with other code. `trap` and `call` let a
 host talk to the firmware's own functions: `test/shell.py` uses them in place of a
 USB serial port, to type into the shell that Rockbox's dev builds have.
 
