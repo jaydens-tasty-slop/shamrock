@@ -17,6 +17,7 @@ online."""
 
 import argparse
 import datetime
+import fcntl
 import hashlib
 import io
 import os
@@ -208,6 +209,15 @@ def main() -> None:
     version = f"{commit[:10]}-{day}"
     out = ROOT / "build/dev" / version
     out.mkdir(parents=True, exist_ok=True)
+    package = out / f"shamrock-dev-{args.player}-{version}.tar.xz"
+    if package.exists():
+        raise SystemExit(f"{package} is there already, and may have been checked: move it away, "
+                         "or build in a worktree of your own")
+    lock = (out / f".{args.player}.lock").open("w")     # until this process ends
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(f"another build of {args.player} {version} runs in {ROOT}") from None
 
     name = f"shamrock-dev-source-{version}"
     source = out / f"{name}.tar.xz"
@@ -231,7 +241,6 @@ def main() -> None:
                 f"title=Rockbox dev build for the {TITLES[args.player]}: "
                 "emulator only, don't flash\n"
                 f"branch={args.branch}\ncommit={commit}\n")
-    package = out / f"shamrock-dev-{args.player}-{version}.tar.xz"
     write_package(package, manifest, *build.flash(elf, codecs), card, epoch)
     check_private(package)
     rocks = sum(1 for _ in (card / ".rockbox/rocks").rglob("*.rock"))
