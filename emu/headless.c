@@ -33,6 +33,7 @@ static void usage(void)
         "                [open=PLUGIN[:/CARD/PATH]] [gdb=PORT] [usbip=PORT] [usb=full]\n"
         "                [window=SCALE]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
+        "nocard=1: none is in.\n"
         "time: the player's clock at the start, seconds since 1970, local.\n"
         "open: the package's player starts with that plugin, for example apps/clock,\n"
         "  and it with that file; games/sgt_puzzles/: with that folder.\n"
@@ -481,7 +482,7 @@ int main(int argc, char **argv)
     for (int i = 2; i < argc; i++) {
         static const char *const known[] = { "package=", "flash=", "card=", "mib=",
                                              "time=", "add=/", "open=", "gdb=", "usbip=", "usb=",
-                                             "window=", "step=" };
+                                             "window=", "step=", "nocard=" };
         bool found = false;
         for (size_t k = 0; k < sizeof known / sizeof *known; k++)
             found |= !strncmp(argv[i], known[k], strlen(known[k]));
@@ -532,6 +533,10 @@ int main(int argc, char **argv)
     if (!error && card) {
         sdcard_free(p.card);
         p.card = read_card(card);
+    }
+    if (!error && option(argc, argv, "nocard")) {
+        sdcard_free(p.card);
+        p.card = NULL;
     }
     if (!error)
         error = session_start(&s, argv[1], &p, epoch);
