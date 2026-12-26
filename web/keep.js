@@ -132,8 +132,9 @@ async function render() {
     $('keep-one').disabled = !!running || whole(one);
   }
   const left = six.filter(w => !whole(w));
+  const devices = new Set(six.map(w => PLAYERS[w.playerId].runs ?? w.playerId)).size;     // their flavors aside
   $('keep-all').hidden = six.length < 2;
-  $('keep-all').textContent = left.length ? `${begun(six) ? 'Go on: keep' : 'Keep'} the newest for all ${six.length} players (${MB(left.reduce((s, w) => s + w.file.size - (kept.find(e => e.id === idOf(w.file))?.got ?? 0), 0))} MB)` : `The newest for all ${six.length} players: kept`;
+  $('keep-all').textContent = left.length ? `${begun(six) ? 'Go on: keep' : 'Keep'} the newest for all ${devices} players (${MB(left.reduce((s, w) => s + w.file.size - (kept.find(e => e.id === idOf(w.file))?.got ?? 0), 0))} MB)` : `The newest for all ${devices} players: kept`;
   $('keep-all').disabled = !!running || !left.length;
   $('keep-full').disabled = !!running;
   $('keep-progress').hidden = !running;

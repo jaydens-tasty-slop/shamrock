@@ -15,7 +15,9 @@ browser.serve['/dev.tar.xz'] = PACKAGE;
 // The middle of the title, of Settings in the main menu, and of a row in its list, and
 // where a drag starts. The D30's title has no arrow: its Power key goes back, to
 // the main menu with Settings in ROW.
-const [TITLE, SETTINGS, AGAIN, ROW, LOW] = player === 'd30' ? [20, 245, 122, 122, 240] : [34, 212, 212, 98, 270], ARROW = player !== 'd30';
+// The vanilla flavour has Rockbox's own theme, whose rows are as high as its font asks.
+const [TITLE, SETTINGS, AGAIN, ROW, LOW] = { d30: [20, 245, 122, 122, 240], 'ts28-vanilla': [38, 251, 198, 92, 270],
+  'yp3-t28m-vanilla': [30, 219, 219, 78, 270] }[player] ?? [34, 212, 212, 98, 270], ARROW = player !== 'd30';
 // Panel coordinates to the page's
 const on = (x, y) => at('#screen', (x + .5) / PLAYERS[player].screen.width, (y + .5) / PLAYERS[player].screen.height);
 // The picture once it has changed from what it was and is still again.
@@ -57,7 +59,7 @@ try {
   check('the screen is lit', await js(`+getComputedStyle(document.getElementById('screen')).opacity > .5`));
   const back = await (ARROW ? tapAt(18, TITLE) : power(inside)); await shot('touch-4-back');
   // the menu again, with the row that was opened marked
-  check(ARROW ? 'a tap on the title\'s arrow goes back' : 'Power goes back', back !== inside && await tapAt(120, AGAIN) === inside);
+  check(ARROW ? 'a tap on the title goes back' : 'Power goes back', back !== inside && await tapAt(120, AGAIN) === inside);
   const deeper = await tapAt(120, ROW); await shot('touch-5-deeper');
   await stroke(120, LOW, 120, LOW - 120, 300); await shot('touch-6-drag');
   check('a drag scrolls the list', await picture() !== deeper);

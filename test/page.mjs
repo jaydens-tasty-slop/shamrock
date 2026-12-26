@@ -89,7 +89,7 @@ try {
     check(`${p}: the list says it isn't released`, await status() === p + ': in development, not released.', await status());
   }
   await go('?fake&player=ts28-vanilla');
-  check('another flavor says that it is the same player', await status() === "TS28, vanilla touch: the same TS28 with Rockbox's own touch and themes, without our additions.", await status());
+  check('another flavor says that it is the same player', await status() === "TS28 vanilla: the same TS28 with Rockbox's own touch and themes, without our additions.", await status());
   await tap('#start'); await until(`document.getElementById('start').hidden`, 'running'); check('and it runs as that player', await js(`document.getElementById('screen').width === 240`));
   await go('?fake&player=yp3'); check('a released player has no such line', await status() === '', await status());
   const list = JSON.parse(await readFile(new URL('../web/fake/builds.json', import.meta.url))), offered = () => js(`[...document.querySelectorAll('#players input')].map(i=>i.value).join()`);

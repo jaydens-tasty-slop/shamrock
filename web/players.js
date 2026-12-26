@@ -138,7 +138,7 @@ export const PLAYERS = {
 for (const id of ['yp3-t28m', 'ts28']) {
   const { title } = PLAYERS[id];
   PLAYERS[id + '-vanilla'] = {
-    ...PLAYERS[id], runs: id, name: title, title: `${title}, vanilla touch`,
+    ...PLAYERS[id], runs: id, name: title, title: `${title} vanilla`,
     status: `the same ${title} with Rockbox's own touch and themes, without our additions`,
   };
 }

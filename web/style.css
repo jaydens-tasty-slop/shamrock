@@ -99,7 +99,7 @@ dialog li .src { color: var(--accent); font-size: .85rem; display: grid; place-i
 .fine { color: var(--dim); font-size: .8rem; }
 fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 legend { color: var(--dim); font-size: .8rem; padding: 0 0 6px; }
-fieldset label { display: grid; place-items: center; min-height: 46px; border: 1px solid var(--line); border-radius: 12px; font-size: .9rem; cursor: pointer; }
+fieldset label { display: grid; place-items: center; min-height: 46px; border: 1px solid var(--line); border-radius: 12px; font-size: .9rem; text-align: center; cursor: pointer; }
 fieldset input { position: absolute; opacity: 0; }
 fieldset label:has(:checked) { border-color: var(--accent); color: var(--accent); }
 fieldset label:has(:focus-visible) { outline: 2px solid var(--accent); }
