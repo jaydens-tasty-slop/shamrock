@@ -18,12 +18,15 @@ FAMILY = "boards=yp3,yp3-s,yp3-a,yp3-v\n"
 CASES = [("target=yp3\n" + FAMILY, "yp3"), ("target=yp3\n", "yp3"),
          ("target=yp3\nboards=yp3-t28m\n", "yp3-t28m"), ("target=yp3t28m\n", "yp3-t28m"),
          ("target=ts28\n", "ts28")]
+# apart in the page's list, one player for the emulator
+VANILLA = [("target=ts28\nflavour=vanilla\n", "ts28-vanilla"),
+           ("target=yp3t28m\nflavour=vanilla\n", "yp3-t28m-vanilla")]
 REFUSED = "This package is for another player"
 
 bad = 0
 with tempfile.TemporaryDirectory() as folder:
     package = Path(folder) / "package.tar.xz"
-    for text, want in CASES:
+    for text, want in CASES + VANILLA:
         with tarfile.open(package, "w:xz") as t:
             for name, data in (("MANIFEST", (text + "version=v\n").encode()),
                                ("flash/0x0.bin", bytes(64))):
@@ -34,7 +37,7 @@ with tempfile.TemporaryDirectory() as folder:
             [ROOT / "build/shamrock", p, f"package={package}"], input="quit\n", text=True,
             capture_output=True, timeout=60).stdout]
         listed = builds.player(builds.manifest(package))
-        ok = takes == [want] and listed == want
+        ok = takes == [want.removesuffix("-vanilla")] and listed == want
         bad += not ok
         print("ok  " if ok else "FAIL", " ".join(text.split()), "->", takes, listed)
 sys.exit(bad > 0)

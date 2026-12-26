@@ -92,7 +92,9 @@ file (`tools/builds.py extras`), `{ url, size, sha256, credits, files }`.
 A dev build is `tools/dev_build.py`'s, published by `tools/publish_dev.sh` as a
 prerelease of this repository with the archive of its exact source. The newest
 two stay, and an older one with a player's last package (`tools/dev_releases.sh`);
-the site takes those (`tools/fetch-dev.sh`).
+the site takes those (`tools/fetch-dev.sh`). A touch player's vanilla flavour (`--flavour vanilla`:
+Rockbox's own touch and themes) is in the list as a player of its own, `ts28-vanilla` or
+`yp3-t28m-vanilla`, so that the two don't share a card.
 
 ## Without a connection
 

@@ -6,6 +6,6 @@
     { "id": "test-dev", "title": "Test picture, dev build", "date": "2026-12-22", "kind": "dev",
       "source": "https://github.com/jaydens-tasty-slop/rockbox",
       "files": { "yp3": { "url": "test.bin", "size": 16 }, "yp3-t28m": { "url": "test.bin", "size": 16 }, "yp4": { "url": "test.bin", "size": 16 }, "m7": { "url": "test.bin", "size": 16 },
-                 "d30": { "url": "test.bin", "size": 16 } } }
+                 "d30": { "url": "test.bin", "size": 16 }, "ts28-vanilla": { "url": "test.bin", "size": 16 } } }
   ]
 }

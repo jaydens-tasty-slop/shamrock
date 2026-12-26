@@ -40,10 +40,14 @@ esac
 '''
 
 
+VANILLA = ["ts28-vanilla", "yp3t28m-vanilla"]     # packages beside the player's own
+
+
 def package(out: Path, player: str, version: str) -> None:
     with tarfile.open(out, "w:xz") as t:
-        text = (f"target={player}\nversion={version}\ntitle=T\nbranch=master\n"
-                f"commit={version[:10]}\n").encode()
+        target, _, flavour = player.partition("-")
+        text = (f"target={target}\nversion={version}\ntitle=T\nbranch=master\n"
+                f"commit={version[:10]}\n" + (f"flavour={flavour}\n" if flavour else "")).encode()
         info = tarfile.TarInfo("MANIFEST")
         info.size = len(text)
         t.addfile(info, io.BytesIO(text))
@@ -58,7 +62,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as d:
     site, releases, tag = Path(d) / "site", Path(d) / "releases", f"dev-{VERSION}"
     shutil.copytree(ROOT / "tools", site / "tools")
     (site / "web").mkdir()
-    for version, players in ((OLD, ["ts28"]), (VERSION, list(TITLES)), (LATER, ["ts17", "ts28"]),
+    for version, players in ((OLD, ["ts28"]), (VERSION, [*TITLES, *VANILLA]), (LATER, ["ts17", "ts28"]),
                              (LATEST, ["ts28"])):
         at = releases / f"dev-{version}"
         at.mkdir(parents=True)
@@ -87,7 +91,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as d:
     downloaded = (releases / "downloaded").read_text().split()
 
 page = set(re.findall(r"^  '([\w-]+)': \{", (ROOT / "web/players.js").read_text(), re.MULTILINE))
-want = {page_name({"target": p}) for p in TITLES}
+page |= {f"{p}-vanilla" for p in ("ts28", "yp3-t28m")}      # made from the normal ones
+want = {page_name({"target": p}) for p in TITLES} | {"ts28-vanilla", "yp3-t28m-vanilla"}
 failed = False
 for what, ok in ((f"the list has {', '.join(sorted(want))}", got == want and len(builds) == 3),
                  ("only the build without a last package is old", old == [f"dev-{OLD}"]),

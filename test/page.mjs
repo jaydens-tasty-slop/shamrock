@@ -30,7 +30,7 @@ try {
 
   // 844 is the whole screen; about 664 is left inside Safari's bars.
   for (const h of [844, 664])
-    for (const p of ['yp3', 'yp3-t28m', 'yp4', 'm7', 'd30', 'ts17', 'ts28']) {
+    for (const p of ['yp3', 'yp3-t28m', 'yp4', 'm7', 'd30', 'ts17', 'ts28', 'ts28-vanilla']) {
       await size(390, h, 3, true); await go('?fake&player=' + p);
       const g = await geometry();
       check(`${p} at 390x${h}: whole scale ${g.scale}, fits, no scroll, thumb-sized keys`,
@@ -88,6 +88,9 @@ try {
     await go('?fake&player=' + p.toLowerCase());
     check(`${p}: the list says it isn't released`, await status() === p + ': in development, not released.', await status());
   }
+  await go('?fake&player=ts28-vanilla');
+  check('another flavor says that it is the same player', await status() === "TS28, vanilla touch: the same TS28 with Rockbox's own touch and themes, without our additions.", await status());
+  await tap('#start'); await until(`document.getElementById('start').hidden`, 'running'); check('and it runs as that player', await js(`document.getElementById('screen').width === 240`));
   await go('?fake&player=yp3'); check('a released player has no such line', await status() === '', await status());
   const list = JSON.parse(await readFile(new URL('../web/fake/builds.json', import.meta.url))), offered = () => js(`[...document.querySelectorAll('#players input')].map(i=>i.value).join()`);
   const all = await offered(); for (const b of list.builds) delete b.files.m7;

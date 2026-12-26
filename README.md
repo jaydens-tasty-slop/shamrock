@@ -80,7 +80,8 @@ finger. C shows what the YP4's round corners hide, and covers it again.
 
 Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
 
-`tools/dev_build.py` builds a Rockbox commit for the page's list of dev builds.
+`tools/dev_build.py` builds a Rockbox commit for the page's list of dev builds, a touch
+player's `--flavour vanilla` too.
 
 ## Tests
 

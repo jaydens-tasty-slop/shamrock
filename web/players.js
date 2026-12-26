@@ -11,6 +11,8 @@
 // keyboard: KeyboardEvent.code -> key names.
 // status: what the list says about the player's Rockbox, unless it is released.
 //         Such a player is in the list once there is a build for it.
+// runs:   the player it is for the emulator, for another flavor of one; name: what
+//         to call that player where the text is about the device.
 // realMips: full speed in million instructions/s, if measured, for "% of real".
 
 const VOLUME = { Equal: ['volup'], NumpadAdd: ['volup'], PageUp: ['volup'],
@@ -131,3 +133,12 @@ export const PLAYERS = {
     help: 'Click the screen to touch it. Esc is Back, Enter Play, M Menu, + and − volume, P Power.',
   },
 };
+
+// The touch players' other flavor: the same player, but with a card of its own
+for (const id of ['yp3-t28m', 'ts28']) {
+  const { title } = PLAYERS[id];
+  PLAYERS[id + '-vanilla'] = {
+    ...PLAYERS[id], runs: id, name: title, title: `${title}, vanilla touch`,
+    status: `the same ${title} with Rockbox's own touch and themes, without our additions`,
+  };
+}

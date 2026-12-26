@@ -3,13 +3,16 @@
 """Builds one Rockbox commit for the page's list of dev builds.
 
     tools/dev_build.py --rockbox REPO --branch BRANCH [--commit COMMIT]
-        --player yp3t28m|yp4|m7|d30|ts17|ts28 --cc PREFIX [--card DIR] [--jobs N]
+        --player yp3|yp3t28m|yp4|m7|d30|ts17|ts28 --cc PREFIX [--flavour vanilla]
+        [--card DIR] [--jobs N]
 
 Makes build/dev/VERSION/: the package Shamrock opens and the archive of the
 source it was built from. The build runs in what that archive unpacks to, so
 nothing uncommitted can get in, and the archive is the exact source. DIR's
 files go on the card too (a theme that isn't in the source tree). PREFIX is
-the cross compiler's, .../bin/arm-none-eabi-.
+the cross compiler's, .../bin/arm-none-eabi-. The vanilla flavour of a touch
+player, as a release's, has Rockbox's own touch, keys and themes, without our
+additions; its name is ts28-vanilla.
 
 These builds are for the emulator only: the package has none of what a
 flasher checks, and its name isn't a release's. tools/publish_dev.sh puts them
@@ -45,6 +48,7 @@ TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "yp4": "YP4", "m7": "M7", "d30": 
           "ts17": "TS17", "ts28": "TS28"}
 SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "yp4": "YP3", "m7": "YP3", "d30": "YP3",
             "ts17": "TS17", "ts28": "TS28"}     # of their config
+FLAVOURED = ("ts28", "yp3t28m")     # touch players: enhanced, or vanilla (tools/yp3/release.sh)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -79,8 +83,9 @@ class Build:
                                  "TC": args.cc}
         # without this switch the SL6806's power-off only waits for the watchdog
         off = "-DYP4_REAL_POWEROFF " if args.player in SL6806_FIRM else ""
+        vanilla = "-DTOUCH_VANILLA " if args.flavour == "vanilla" else ""
         # this PC's folders stay out of what assert() and the like name
-        self.defines = (f"EXTRA_DEFINES=-D{SWITCHES[args.player]}_RECOVERY_WATCHDOG {off}"
+        self.defines = (f"EXTRA_DEFINES=-D{SWITCHES[args.player]}_RECOVERY_WATCHDOG {off}{vanilla}"
                         f"-ffile-prefix-map={source}=. -ffile-prefix-map={folder}=build")
         folder.mkdir(parents=True, exist_ok=True)
         if not (folder / "Makefile").exists():
@@ -214,9 +219,16 @@ def main() -> None:
     p.add_argument("--commit", help="on BRANCH (default: its newest)")
     p.add_argument("--player", choices=RAM_MB, required=True)
     p.add_argument("--cc", required=True)
+    p.add_argument("--flavour", choices=("enhanced", "vanilla"), default="enhanced")
     p.add_argument("--card", type=Path)
     p.add_argument("--jobs", type=int, default=4)
     args = p.parse_args()
+    vanilla = args.flavour == "vanilla"
+    if vanilla and args.player not in FLAVOURED:
+        p.error(f"only {' and '.join(FLAVOURED)} have a vanilla flavour")
+    if vanilla and args.card and any((args.card / ".rockbox" / d).exists() for d in ("themes", "wps")):
+        p.error("a vanilla card has only Rockbox's own themes, not --card's")
+    name = args.player + "-vanilla" * vanilla       # its files' and folders'
 
     commit = git(args.rockbox, "rev-parse", "--verify", f"{args.commit or args.branch}^{{commit}}")
     if subprocess.run(["git", "-C", args.rockbox, "merge-base", "--is-ancestor", commit,
@@ -227,23 +239,23 @@ def main() -> None:
     version = f"{commit[:10]}-{day}"
     out = ROOT / "build/dev" / version
     out.mkdir(parents=True, exist_ok=True)
-    package = out / f"shamrock-dev-{args.player}-{version}.tar.xz"
+    package = out / f"shamrock-dev-{name}-{version}.tar.xz"
     if package.exists():
         raise SystemExit(f"{package} is there already, and may have been checked: move it away, "
                          "or build in a worktree of your own")
-    lock = (out / f".{args.player}.lock").open("w")     # until this process ends
+    lock = (out / f".{name}.lock").open("w")     # until this process ends
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise SystemExit(f"another build of {args.player} {version} runs in {ROOT}") from None
+        raise SystemExit(f"another build of {name} {version} runs in {ROOT}") from None
 
-    name = f"shamrock-dev-source-{version}"
-    source = out / f"{name}.tar.xz"
+    archive = f"shamrock-dev-source-{version}"
+    source = out / f"{archive}.tar.xz"
     work = ROOT / "build/dev-work"
     tree = work / version
     with (out / ".source.lock").open("w") as one:       # for the builds of all players
         fcntl.flock(one, fcntl.LOCK_EX)
-        make_source(args.rockbox, commit, name, source)
+        make_source(args.rockbox, commit, archive, source)
         if not tree.exists():
             fresh = work / f"{version}.new"
             if fresh.exists():
@@ -252,15 +264,16 @@ def main() -> None:
             subprocess.run(["tar", "-xf", source, "-C", fresh, "--strip-components=1"], check=True)
             fresh.rename(tree)
 
-    build = Build(args, version, epoch, tree, work / f"{version}-{args.player}")
+    build = Build(args, version, epoch, tree, work / f"{version}-{name}")
     elf, codecs, card = build.everything()
     if args.card:
         shutil.copytree(args.card, card, dirs_exist_ok=True)
-    check_theme(args.player, tree, card)
+    if not vanilla:     # that one starts with Rockbox's own
+        check_theme(args.player, tree, card)
     manifest = (f"target={args.player}\nversion={version}\n"
-                f"title=Rockbox dev build for the {TITLES[args.player]}: "
+                f"title=Rockbox dev build for the {TITLES[args.player]}{', vanilla touch' * vanilla}: "
                 "emulator only, don't flash\n"
-                f"branch={args.branch}\ncommit={commit}\n")
+                f"branch={args.branch}\ncommit={commit}\n" + "flavour=vanilla\n" * vanilla)
     write_package(package, manifest, *build.flash(elf, codecs), card, epoch)
     check_private(package)
     rocks = sum(1 for _ in (card / ".rockbox/rocks").rglob("*.rock"))

@@ -454,7 +454,7 @@ async function start() {
     const card = name && await loadCard(name).catch(e => { console.warn('No kept card:', e); return null; });
     const { createEmulator } = await import(EMULATOR);
     const e = await createEmulator({
-      player: job.playerId, file, card, extras: more, open: job.open,
+      player: PLAYERS[job.playerId].runs ?? job.playerId, file, card, extras: more, open: job.open,
       onAudio: (s, r) => live() && !paused && onAudio(s, r),
       onStatus: s => live() && !emu && overlay('Loading', s.stage, { progress: s.progress ?? 0 }),
       onExit: ({ reason }) => live() && ended(reason),
@@ -577,8 +577,9 @@ function choose(next, { push = true } = {}) {
   $('build-name').textContent = p.title;
   $('build-sub').textContent = b ? `${b.date} · ${b.title}` : next.file ? next.file.name : 'Pick a build';
   $('help').textContent = p.help;
-  $('size-note').textContent = `Not the real size: the ${p.title}'s screen doesn't fit here.`;
-  $('real-inches').textContent = `The ${p.title}'s is ${p.screen.inches} inches, corner to corner${p.screen.guess ? ', a guess' : ''}.`;
+  const device = p.name ?? p.title;
+  $('size-note').textContent = `Not the real size: the ${device}'s screen doesn't fit here.`;
+  $('real-inches').textContent = `The ${device}'s is ${p.screen.inches} inches, corner to corner${p.screen.guess ? ', a guess' : ''}.`;
   showRunning(false); $('speed').textContent = '';
   document.body.style.setProperty('--body', p.body.color);
   document.body.style.setProperty('--edge', p.body.edge);

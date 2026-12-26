@@ -44,8 +44,10 @@ def manifest(package: Path) -> dict[str, str]:
 def player(m: dict[str, str]) -> str:
     """The page's name (web/players.js) for the player of a package with
     MANIFEST M. A release for the YP3-T28M says target=yp3, the family, and
-    boards=yp3-t28m; a dev build says target=yp3t28m"""
-    return T28M if m.get("boards") == T28M or m["target"] == "yp3t28m" else m["target"]
+    boards=yp3-t28m; a dev build says target=yp3t28m. A touch player's vanilla
+    flavour is a player of its own there, with its own card."""
+    name = T28M if m.get("boards") == T28M or m["target"] == "yp3t28m" else m["target"]
+    return name + "-vanilla" if m.get("flavour") == "vanilla" else name
 
 
 def entry(file: Path) -> dict:
