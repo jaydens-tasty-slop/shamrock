@@ -3,9 +3,7 @@
  * driver beside it; the rest is as in Mentor's MUSB. One packet per FIFO, but
  * the SL6806's EP1 OUT FIFO holds two (measured at full speed; that it does at
  * high speed is a guess). What a release costs while the next packet comes in
- * isn't here. It takes the second packet only with AutoClear on, a stand-in: the
- * real one always does, but a Rockbox driver without AutoClear and with room for
- * one packet mostly works there, and would never here. Why isn't known. */
+ * isn't here, nor that its DMA misses packets that wait when it starts. */
 #include <stdlib.h>
 #include <string.h>
 #include "musb.h"
@@ -86,19 +84,24 @@ static void connection(struct musb *u)
 static bool full(const struct musb *u, unsigned ep)
 {
     const struct endpoint *e = &u->ep[ep];
-    return e->rx.packets >= (u->sl6806 && ep == 1 && e->rxcsr & RX_AUTO_CLEAR ? 2 : 1);
+    return e->rx.packets == (u->sl6806 && ep == 1 ? 2 : 1);
 }
 
-/* What there is to read, with what has come of a packet still on the bus (measured) */
+/* RXCOUNT: what there is to read, with what has come of a packet still on the
+ * bus (measured). With two in it reads 64 (measured, at full speed): that it
+ * never says more than one packet's size is a guess from that. */
 static unsigned count(const struct musb *u, unsigned ep)
 {
     const struct fifo *f = &u->ep[ep].rx;
     const struct usb_port *p = &u->port;
-    unsigned n = f->n - f->at;
-    if (!u->sl6806 || !ep || !p->coming || p->coming_ep != ep || p->busy <= u->m->now)
+    unsigned n = f->n - f->at, max = u->ep[ep].rxmaxp;
+    if (!u->sl6806 || !ep)
         return n;
-    uint64_t left = (p->busy - u->m->now) * (p->high ? 480 : 12) / 8000;
-    return left < p->coming ? n + p->coming - left : n;
+    if (p->coming && p->coming_ep == ep && p->busy > u->m->now) {
+        uint64_t left = (p->busy - u->m->now) * (p->high ? 480 : 12) / 8000;
+        n += left < p->coming ? p->coming - left : 0;
+    }
+    return n < max ? n : max;
 }
 
 static void comes_in(struct musb *u, unsigned ep, const uint8_t *data, unsigned n)

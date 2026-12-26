@@ -116,7 +116,7 @@ static void plug_in(bool sl6806, uint8_t power, bool full_port, bool high)
     usbhost_submit(h, &out);
     run(5, false);
     wr(INDEX, 1, 1);
-    assert(rd(RXCOUNT, 2) == room * bulk && rd(RXCSR, 2) & READY);
+    assert(rd(RXCOUNT, 2) == bulk && rd(RXCSR, 2) & READY);
     assert(!!(rd(RXCSR, 2) & FULL) == (room == 2));
     assert(rd(INTRRX, 2) == 2 && !rd(INTRRX, 2));
     while (at < BYTES) {
