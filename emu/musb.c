@@ -262,12 +262,19 @@ static void bus_reset(struct usb_port *p)
 /* ---- the registers ---- */
 static uint32_t fifo_read(struct musb *u, unsigned reg, unsigned size)
 {
-    struct fifo *f = &u->ep[(reg - FIFO) / 4 & (ENDPOINTS - 1)].rx;
+    struct endpoint *e = &u->ep[(reg - FIFO) / 4 & (ENDPOINTS - 1)];
+    struct fifo *f = &e->rx;
     uint32_t v = 0;
     if (reg & 3)
         return 0xa5a5a5a5u;         /* garbage there (measured) */
     for (unsigned i = 0; i < size && f->at < f->n; i++)
         v |= (uint32_t)f->data[f->at++] << i * 8;
+    if (e != u->ep && e->rxcsr & RX_AUTO_CLEAR && e->rxcsr & RX_READY &&
+        f->n == e->rxmaxp && f->at == f->n) {
+        e->rxcsr &= ~RX_READY;  /* a full packet read to its end (measured, SL6806) */
+        f->n = f->at = 0;
+        changed(u);
+    }
     return v;
 }
 
