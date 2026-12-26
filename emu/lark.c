@@ -248,6 +248,9 @@ static void dma_done(struct lark *l, unsigned ch)
 
 /* ---- the DAC (0x4005c000) ---- */
 #define AUDIO_PLL0  0x40000128u
+#define AUDIO_PLL1  0x4000012cu
+#define CLK_DAC     0x40001098u
+#define CLK_DAC_PLL1 (1u << 8)      /* the DAC's clock divides PLL1 */
 #define DAC_VOL_L   0x4005c02cu
 #define DAC_VOL_R   0x4005c030u
 #define DAC_ANALOG0 0x4005c03cu
@@ -257,9 +260,11 @@ static void dma_done(struct lark *l, unsigned ch)
 #define ADC_DIGCTL  0x4005c100u     /* bits 12 to 15: its channels that run */
 #define ADC_TUNER   0xa             /* 1 and 3: left and right of the boards' tuner */
 
+/* The family (bit 3) of the audio PLL the DAC's clock divides */
 static unsigned sample_rate(struct lark *l)
 {
-    return R(l, AUDIO_PLL0) & 8 ? 48000 : 44100;
+    uint32_t pll = R(l, CLK_DAC) & CLK_DAC_PLL1 ? R(l, AUDIO_PLL1) : R(l, AUDIO_PLL0);
+    return pll & 8 ? 48000 : 44100;
 }
 
 static void play(struct lark *l, const uint8_t *p, unsigned frames)
