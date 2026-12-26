@@ -10,6 +10,7 @@ static const struct player {
     struct machine *(*create)(uint8_t *flash, uint32_t size, struct sdcard *card);
 } players[] = {
     { "yp3", "yp3", 2u << 20, yp3_new },
+    { "yp3-c", "yp3", 2u << 20, yp3c_new },
     { "yp3-t28m", "yp3t28m", 2u << 20, yp3t28m_new },
     { "yp4", "yp4", 4u << 20, yp4_new },
     { "m7", "m7", 4u << 20, m7_new },
