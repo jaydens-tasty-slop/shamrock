@@ -101,6 +101,7 @@ player's `--flavour vanilla` too.
     test/shell.py PLAYER ELF PACKAGE       # a dev build's shell, by trap and call
     make build/test-musb && build/test-musb   # the SL6801's and SL6806's USB controller alone, high speed too
     test/usb.py PLAYER PACKAGE      # the player as a USB disk: read, write, pull the cable, eject
+    test/charge.py PLAYER PACKAGE   # an SL6806 player: when Rockbox charges it (minutes)
     test/usb_linux.py PLAYER PACKAGE    # the same by Linux's drivers, in a virtual machine
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build

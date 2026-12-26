@@ -24,6 +24,7 @@ struct machine {
     /* the state the core starts in */
     uint32_t entry, sp, lr, vtor, cpuid;
     unsigned irqs;
+    uint8_t *pmu;                   /* the PMU's 256 registers, or NULL */
     uint8_t irq_priority;           /* of each interrupt and SysTick, as the boot ROM leaves it */
     uint32_t systick_ref_hz;        /* the external SysTick clock */
     uint32_t io_base, io_size, io2_base, io2_size;  /* what io_read answers */

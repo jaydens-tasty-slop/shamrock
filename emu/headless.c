@@ -51,6 +51,7 @@ static void usage(void)
         "  panel             its width, height and the radius of the glass's corners, which\n"
         "                    hide some of what fb shows\n"
         "  peek ADDR LEN FILE   guest RAM; poke ADDR FILE\n"
+        "  pmu REG [VALUE]      a SmartLink player's power chip, for example 0x2e: the battery\n"
         "  cpu PERCENT          a slower CPU, 10 to 100: its clock, sound and screen keep pace\n"
         "  wav FILE | wav -  record the sound; stop\n"
         "  trap ADDR FILE    the guest function there no longer runs: the text it is\n"
@@ -329,6 +330,13 @@ static const char *command(char *line)
         if (!usbip)
             return "not started with usbip=PORT";
         printf("ok %s\n", usbip_state(usbip));
+    } else if (!strcmp(word[0], "pmu") && (n == 2 || n == 3)) {
+        if (!s.m->pmu)
+            return "no such power chip";
+        uint8_t *reg = &s.m->pmu[strtoul(word[1], NULL, 0) & 0xff];
+        if (n == 3)
+            *reg = strtoul(word[2], NULL, 0);
+        printf("ok %u\n", *reg);
     } else if (!strcmp(word[0], "fb") && n == 2) {
         const char *e = fb(word[1]);
         if (e)

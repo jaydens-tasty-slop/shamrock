@@ -945,6 +945,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     struct machine *m = &s->m;
     s->board = board;
     s->chip = board->sl6806 ? &sl6806 : &sl6801;
+    m->pmu = s->pmu;
     m->ram = calloc(1, s->chip->ram_size);
     m->ram_base = RAM_BASE;
     m->ram_size = s->chip->ram_size;
