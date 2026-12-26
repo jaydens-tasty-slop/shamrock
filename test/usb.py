@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A player as this PC's USB device, over USB/IP and without the kernel: it is
 asked what it is, its disk is read, written and ejected, and pulled out in the
-middle of a write.
+middle of a write. At the end a build that knows the request to restart in
+download mode gets it.
 usage: test/usb.py PLAYER PACKAGE [key=value ...]   (for the program)"""
 import os
 import random
@@ -216,6 +217,9 @@ def main():
         p("run 3000")
         p(f"fb {tmp}/fb.ppm")
         print("after the eject:", p("usb"), "-", p("run 1"))
+        if d.control(0x40, 0x52, 0x5242, 0x5243)[0] == 0:
+            assert p("run 3000").endswith("download mode"), "asked for download mode"
+            print("asked for download mode: there")
         p.p.stdin.close()
         assert p.p.wait() == 0
     print("ok")

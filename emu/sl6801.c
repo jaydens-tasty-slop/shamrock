@@ -511,6 +511,15 @@ void sl6801_pmu_key(struct sl6801 *s, bool down)
     }
 }
 
+/* The boot reason that a reset finds: download mode, or END */
+static enum stop_reason reset_to(const struct sl6801 *s, enum stop_reason end)
+{
+    bool download = s->board->sl6806
+                    ? (s->pmu[0x13] & 3) == 3 && s->pmu[0x14] & 1
+                    : s->pmu[0x00] & 1 && s->pmu[0x23] >> 6 == 3;
+    return download ? STOP_DOWNLOAD_MODE : end;
+}
+
 /* USB power, and whatever is at the cable's other end */
 static void cable(struct sl6801 *s, bool in)
 {
@@ -534,12 +543,8 @@ static void pmu_write(struct sl6801 *s, uint8_t reg, uint8_t v)
     s->pmu[reg] = v;
     if (s->board->sl6806 && reg == 0x47 && v & 1)
         s->pmu[0x30] |= 1;              /* the battery's voltage is in 0x2e */
-    if (reg == 0x20 && v & 0x80) {
-        bool download = s->board->sl6806
-                        ? (s->pmu[0x13] & 3) == 3 && s->pmu[0x14] & 1
-                        : s->pmu[0x00] & 1 && s->pmu[0x23] >> 6 == 3;
-        s->m.stop = download ? STOP_DOWNLOAD_MODE : STOP_REBOOT;
-    }
+    if (reg == 0x20 && v & 0x80)
+        s->m.stop = reset_to(s, STOP_REBOOT);
 }
 
 static void pmu_done(struct sl6801 *s)
@@ -685,8 +690,8 @@ static void i2c_command(struct sl6801 *s, unsigned bus, uint32_t v)
 /* ---- the watchdog ---- */
 static void watchdog(struct sl6801 *s)
 {
-    /* the firmware's setting on both chips: 16 s */
-    schedule(s, EV_WATCHDOG, R(s, 0x40083018u) & 1 ? s->m.now + 16000 * MS : NEVER);
+    uint32_t v = R(s, 0x40083018u);     /* bit 0: on; bits 7:4: 2^n / 8 s */
+    schedule(s, EV_WATCHDOG, v & 1 ? s->m.now + (125 * MS << (v >> 4 & 15)) : NEVER);
 }
 
 /* ---- the SL6806's boot ROM ---- */
@@ -840,7 +845,7 @@ static void run_events(struct machine *m)
             R(s, P(0x80)) &= ~0x80000000u;
             R(s, P(0x84)) = 0xd1dd;
             break;
-        case EV_WATCHDOG: m->stop = STOP_WATCHDOG; break;
+        case EV_WATCHDOG: m->stop = reset_to(s, STOP_WATCHDOG); break;
         case EV_SD: sd_done(s); break;
         case EV_I2C: case EV_I2C1:
             R(s, I2C(ev - EV_I2C, 4)) &= ~(I2C_GO | I2C_START | I2C_STOP);
