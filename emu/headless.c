@@ -30,13 +30,15 @@ static void usage(void)
     fprintf(stderr,
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH] [add=/CARD/PATH=FILE]...\n"
-        "                [open=PLUGIN[:/CARD/PATH]] [gdb=PORT] [usbip=PORT] [window=SCALE]\n"
+        "                [open=PLUGIN[:/CARD/PATH]] [gdb=PORT] [usbip=PORT] [usb=full]\n"
+        "                [window=SCALE]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "time: the player's clock at the start, seconds since 1970, local.\n"
         "open: the package's player starts with that plugin, for example apps/clock,\n"
         "  and it with that file; games/sgt_puzzles/: with that folder.\n"
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
-        "usbip: the USB cable leads to a PC there, 127.0.0.1:PORT (docs/usb.md).\n"
+        "usbip: the USB cable leads to a PC there, 127.0.0.1:PORT (docs/usb.md);\n"
+        "  usb=full: into a port without high speed.\n"
         "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
         "  scale. C: the picture without the glass's round corners, and with them again.\n"
         "  step=1: no, it obeys the commands below, and `run` keeps that pace.\n"
@@ -470,7 +472,7 @@ int main(int argc, char **argv)
 
     for (int i = 2; i < argc; i++) {
         static const char *const known[] = { "package=", "flash=", "card=", "mib=",
-                                             "time=", "add=/", "open=", "gdb=", "usbip=",
+                                             "time=", "add=/", "open=", "gdb=", "usbip=", "usb=",
                                              "window=", "step=" };
         bool found = false;
         for (size_t k = 0; k < sizeof known / sizeof *known; k++)
@@ -537,8 +539,11 @@ int main(int argc, char **argv)
         printf("error %s\n", error);
         return 1;
     }
+    bool full_speed = (value = option(argc, argv, "usb"));
+    if (full_speed && strcmp(value, "full"))
+        usage();
     if ((value = option(argc, argv, "usbip")) &&
-        !(usbip = usbip_open(s.m, argv[1], atoi(value), &error))) {
+        !(usbip = usbip_open(s.m, argv[1], atoi(value), full_speed, &error))) {
         printf("error %s\n", error);
         return 1;
     }

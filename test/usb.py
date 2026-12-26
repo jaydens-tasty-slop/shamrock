@@ -4,7 +4,8 @@
 asked what it is, its disk is read, written and ejected, and pulled out in the
 middle of a write. At the end a build that knows the request to restart in
 download mode gets it.
-usage: test/usb.py PLAYER PACKAGE [key=value ...]   (for the program)"""
+usage: test/usb.py PLAYER PACKAGE [key=value ...]   (for the program; usb=full:
+a port without high speed)"""
 import os
 import random
 import socket
@@ -57,7 +58,7 @@ class Device:
         self.s.sendall(struct.pack(">HHI32s", 0x111, 0x8003, 0, b"1-1"))
         head = self.read(8)
         assert head == struct.pack(">HHI", 0x111, 3, 0), head
-        self.read(312)
+        self.high = struct.unpack_from(">I", self.read(312), 296)[0] == 3
 
     def read(self, n):
         data = b""
@@ -136,6 +137,25 @@ def text(d, index):
     return s[2:].decode("utf-16le")
 
 
+def packet_sizes(d, device, config):
+    """The bus's speed, and that the descriptors are those of it"""
+    sizes, at = {}, 0
+    while at < len(config):
+        if config[at + 1] == 5:
+            kind, sizes[config[at + 2]] = struct.unpack_from("<BH", config, at + 3)
+            if kind & 3 == 2:
+                assert sizes[config[at + 2]] == (512 if d.high else 64), sizes
+        at += config[at]
+    if d.high:                          # what it would be at full speed
+        assert device[7] == 64, device
+        status, other = d.control(0x80, 6, 0x600, 0, 10)
+        assert status == 0 and len(other) == 10, (status, other)
+        status, other = d.control(0x80, 6, 0x700, 0, 255)
+        assert status == 0 and other[1] == 7, (status, other)
+    print("high" if d.high else "full", "speed, packets of",
+          ", ".join(f"{size} (endpoint {ep:02x})" for ep, size in sizes.items()))
+
+
 def main():
     player, package, *more = sys.argv[1:]
     with tempfile.TemporaryDirectory() as tmp:
@@ -159,6 +179,7 @@ def main():
         assert d.control(0x80, 6, 0x3f0, 0x409, 255)[0] == STALL, "a string that isn't there"
         config = d.control(0x80, 6, 0x200, 0, 255)[1]
         assert len(config) == struct.unpack_from("<H", config, 2)[0], config
+        packet_sizes(d, device, config)
         assert d.control(0, 9, config[5], 0)[0] == 0
         for _ in range(400):            # the player goes to its USB screen first
             if d.scsi(bytes(6))[0] == 0:

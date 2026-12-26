@@ -17,7 +17,7 @@ struct usbhost {
     void *ctx;
     struct urb *queue[QUEUES];      /* by endpoint, IN at 16 */
     bool nak[QUEUES];               /* and nothing has changed since */
-    uint8_t packet_max[QUEUES];
+    uint16_t packet_max[QUEUES];
     unsigned last;                  /* the queue served last */
     bool under_way;                 /* a packet of it is on the bus */
     enum step step;
@@ -41,6 +41,7 @@ static void finish(struct usbhost *h, unsigned q, int status)
 static void end_all(struct usbhost *h)
 {
     h->under_way = false;
+    h->port->coming = 0;
     for (unsigned q = 0; q < QUEUES; q++) {
         while (h->queue[q])
             finish(h, q, URB_GONE);
@@ -65,8 +66,12 @@ static void enqueue(struct usbhost *h, struct urb *u)
 
 /* ---- transfers ---- */
 
-/* How long a packet takes on the bus: token, data and handshake. */
-static uint64_t bus_time(unsigned bytes) { return (bytes + 13) * 8 * 1000ull / 12; }
+/* How long a packet takes on the bus: token, data, handshake and the gaps
+ * between them (the USB 2.0 specification's overhead of a bulk packet). */
+static uint64_t bus_time(const struct usbhost *h, unsigned bytes)
+{
+    return h->port->high ? (bytes + 55) * 8 * 1000ull / 480 : (bytes + 13) * 8 * 1000ull / 12;
+}
 
 /* The next packet of the transfer: its kind, its bytes and their number. */
 static enum usb_pid next_packet(const struct usbhost *h, const struct urb *u, uint8_t *b,
@@ -107,11 +112,15 @@ static uint64_t start_packet(struct usbhost *h, unsigned q)
     enum usb_pid pid = next_packet(h, u, b, &n);
     int answer = h->port->start(h->port, pid, h->address, u->ep);
     h->last = q;
-    if (answer < 0)
+    h->port->coming = 0;
+    if (answer < 0) {
         refused(h, q, answer);
-    else
+    } else {
         h->under_way = true;
-    return bus_time(answer > 0 ? (unsigned)answer : n);
+        h->port->coming_ep = u->ep;
+        h->port->coming = pid == USB_OUT ? n : 0;
+    }
+    return bus_time(h, answer > 0 ? (unsigned)answer : n);
 }
 
 /* And has ended. */
@@ -123,6 +132,7 @@ static void end_packet(struct usbhost *h)
     enum usb_pid pid = next_packet(h, u, b, &n);
     int answer = h->port->packet(h->port, pid, h->address, u->ep, b, n);
     h->under_way = false;
+    h->port->coming = 0;
     if (answer == USB_NAK || answer == USB_NO_ANSWER) {
         refused(h, q, answer);
         return;
@@ -189,7 +199,7 @@ static void answered(void *ctx, struct urb *u)
     }
     switch (h->step) {
     case GET_DEVICE:
-        h->packet_max[0] = h->device[7] < USB_PACKET_MAX ? h->device[7] : USB_PACKET_MAX;
+        h->packet_max[0] = h->device[7] < USB_FULL_SPEED_MAX ? h->device[7] : USB_FULL_SPEED_MAX;
         ask(h, SET_ADDRESS, 5, ADDRESS, 0, NULL);
         break;
     case SET_ADDRESS:
@@ -205,9 +215,11 @@ static void answered(void *ctx, struct urb *u)
         h->config_n = u->done;
         for (size_t i = 0; i + 7 <= h->config_n && h->config[i]; i += h->config[i])
             if (h->config[i + 1] == 5) {
-                uint8_t ep = h->config[i + 2], max = h->config[i + 4];
+                uint8_t ep = h->config[i + 2];
+                unsigned max = (h->config[i + 4] | h->config[i + 5] << 8) & 0x7ff;
+                unsigned most = h->port->high ? USB_PACKET_MAX : USB_FULL_SPEED_MAX;
                 h->packet_max[(ep & 15) | (ep & 0x80 ? 16 : 0)] =
-                    max && max < USB_PACKET_MAX ? max : USB_PACKET_MAX;
+                    max && max < most ? max : most;
             }
         h->step = READY;
         h->came(h->ctx);
@@ -255,7 +267,8 @@ static uint64_t turn(void *host, uint64_t now)
             h->step = RESET;
             return h->next = now + 20 * MS;
         case RESET:
-            memset(h->packet_max, USB_PACKET_MAX, sizeof h->packet_max);
+            for (unsigned q = 0; q < QUEUES; q++)
+                h->packet_max[q] = USB_FULL_SPEED_MAX;
             ask(h, GET_DEVICE, 6, 0x100, sizeof h->device, h->device);
             break;
         case ADDRESSED:
@@ -316,8 +329,10 @@ struct urb *usbhost_unlink(struct usbhost *h, uint32_t id)
         for (struct urb **at = &h->queue[q]; *at; at = &(*at)->next)
             if ((*at)->id == id && *at != &h->ask) {
                 struct urb *u = *at;
-                if (at == &h->queue[q] && q == h->last)
+                if (at == &h->queue[q] && q == h->last) {
                     h->under_way = false;
+                    h->port->coming = 0;
+                }
                 *at = u->next;
                 h->nak[q] = false;
                 return u;
@@ -334,13 +349,14 @@ void usbhost_restart(struct usbhost *h)
     h->port->wake(h->port);
 }
 
-struct usbhost *usbhost_new(struct usb_port *p, void (*came)(void *ctx),
+struct usbhost *usbhost_new(struct usb_port *p, bool full_speed, void (*came)(void *ctx),
                             void (*gone)(void *ctx), void *ctx)
 {
     struct usbhost *h = calloc(1, sizeof *h);
     *h = (struct usbhost){ .port = p, .came = came, .gone = gone, .ctx = ctx, .next = NEVER };
     p->turn = turn;
     p->host = h;
+    p->offers_high = !full_speed;
     p->wake(p);
     return h;
 }

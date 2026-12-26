@@ -7,8 +7,9 @@
 
 enum { USBIP_FDS = 5 };
 struct usbip;
-/* player: goes into the serial number. NULL and *error: it can't. */
-struct usbip *usbip_open(struct machine *m, const char *player, unsigned port,
+/* player: goes into the serial number. full_speed: a port without high speed.
+ * NULL and *error: it can't. */
+struct usbip *usbip_open(struct machine *m, const char *player, unsigned port, bool full_speed,
                          const char **error);
 void usbip_close(struct usbip *u);
 /* What to poll(), and what to do then, or anyway between slices of guest time */

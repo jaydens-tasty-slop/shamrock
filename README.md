@@ -99,6 +99,7 @@ player's `--flavour vanilla` too.
     test/everything.py PLAYER PACKAGE OUT   # every plugin and theme opened, with pictures; --before: what changed
     test/pictures.py PLAYER PACKAGE OUT    # pictures of every format in the Image Viewer, over a song
     test/shell.py PLAYER ELF PACKAGE       # a dev build's shell, by trap and call
+    make build/test-musb && build/test-musb   # the SL6801's and SL6806's USB controller alone, high speed too
     test/usb.py PLAYER PACKAGE      # the player as a USB disk: read, write, pull the cable, eject
     test/usb_linux.py PLAYER PACKAGE    # the same by Linux's drivers, in a virtual machine
     node test/real.mjs              # the page with a real build (Chromium)

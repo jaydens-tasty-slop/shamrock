@@ -976,7 +976,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
                          board->row_offset, board->normal_inverted);
     m->panel->corner_radius = board->corner_radius;
     m->card = card;
-    s->usb = musb_new(m, 41, 42, usb_wake);
+    s->usb = musb_new(m, 41, 42, board->sl6806, usb_wake);
     m->usb = musb_port(s->usb);
     m->usb->owner = s;
 

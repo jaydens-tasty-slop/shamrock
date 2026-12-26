@@ -21,6 +21,9 @@ build/%.o: emu/%.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(DEFS) -c -o $@ $<
 
+build/test-musb: test/musb.c build/musb.o build/usbhost.o
+	$(CC) $(CFLAGS) $(DEFS) -o $@ $^
+
 # the CPU core alone, for test/cpu_vs_qemu.py
 build/cputest: test/cputest.c build/cpu.o build/decode.o build/fpu.o
 	$(CC) $(CFLAGS) $(DEFS) -o $@ $^ -lm

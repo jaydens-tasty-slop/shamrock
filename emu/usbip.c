@@ -15,7 +15,7 @@
 
 enum { VERSION = 0x0111, REQ_LIST = 0x8005, REQ_IMPORT = 0x8003, REP = 0x7fff,
        CMD_SUBMIT = 1, CMD_UNLINK = 2, RET_SUBMIT = 3, RET_UNLINK = 4 };
-enum { FULL_SPEED = 2, DEVICE_ID = 1 << 16 | 1, HEADER = 48,
+enum { FULL_SPEED = 2, HIGH_SPEED = 3, DEVICE_ID = 1 << 16 | 1, HEADER = 48,
        SHORT_NOT_OK = 0x01, ZERO_PACKET = 0x40, TRANSFER_MAX = 1 << 20 };
 /* The firmware has no serial number (Rockbox asks a disk for one). This one
  * tells an emulated player from a real one. */
@@ -163,7 +163,7 @@ static void describe(struct usbip *u, struct client *c)
     strcpy((char *)b + 256, BUS_ID);
     set32(b + 288, 1);
     set32(b + 292, 1);
-    set32(b + 296, FULL_SPEED);
+    set32(b + 296, u->port->high ? HIGH_SPEED : FULL_SPEED);
     for (unsigned i = 0; i < 6; i += 2) {   /* vendor, product, version */
         b[300 + i] = d[9 + i];
         b[301 + i] = d[8 + i];
@@ -310,7 +310,7 @@ static void gone(void *ctx)
         }
 }
 
-struct usbip *usbip_open(struct machine *m, const char *player, unsigned port,
+struct usbip *usbip_open(struct machine *m, const char *player, unsigned port, bool full_speed,
                          const char **error)
 {
     struct sockaddr_in at = { .sin_family = AF_INET, .sin_port = htons(port),
@@ -332,7 +332,7 @@ struct usbip *usbip_open(struct machine *m, const char *player, unsigned port,
     for (unsigned i = 0; i < USBIP_FDS - 1; i++)
         u->clients[i].fd = -1;
     snprintf(u->serial, sizeof u->serial, "SHAMROCK-%s", player);
-    u->host = usbhost_new(m->usb, came, gone, u);
+    u->host = usbhost_new(m->usb, full_speed, came, gone, u);
     return u;
 }
 

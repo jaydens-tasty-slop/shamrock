@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The SL6801's and SL6806's USB controller: a full-speed device with a
- * control endpoint and MUSB's register layout. */
+/* The SL6801's and SL6806's USB controller: a device with a control
+ * endpoint and MUSB's register layout. */
 #ifndef SHAMROCK_MUSB_H
 #define SHAMROCK_MUSB_H
 #include "machine.h"
@@ -9,8 +9,9 @@
 #define MUSB_SIZE 0x400u
 
 struct musb;
-/* wake: the chip gives the host a turn. */
-struct musb *musb_new(struct machine *m, unsigned irq, unsigned dma_irq,
+/* sl6806: with high speed, and room for two packets in endpoint 1's OUT FIFO.
+ * wake: the chip gives the host a turn. */
+struct musb *musb_new(struct machine *m, unsigned irq, unsigned dma_irq, bool sl6806,
                       void (*wake)(struct usb_port *));
 struct usb_port *musb_port(struct musb *u);
 void musb_reset(struct musb *u);

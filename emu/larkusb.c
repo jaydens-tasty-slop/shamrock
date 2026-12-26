@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Registers and what is known of them: Rockbox's usb-drv-lark.c. What its
- * driver doesn't depend on is a guess, marked as one. A full-speed bus only,
- * so high speed is never negotiated; the PHY's registers just hold. */
+ * driver doesn't depend on is a guess, marked as one. Full speed only: high
+ * speed is never negotiated; the PHY's registers just hold. */
 #include <stdlib.h>
 #include <string.h>
 #include "larkusb.h"
@@ -238,7 +238,7 @@ static void write_byte(struct larkusb *u, unsigned reg, uint8_t v)
         r[EP0_CS] |= C0_OUT_BUSY;
         break;
     case EP0_INCNT:
-        r[reg] = v < USB_PACKET_MAX ? v : USB_PACKET_MAX;
+        r[reg] = v < USB_FULL_SPEED_MAX ? v : USB_FULL_SPEED_MAX;
         r[EP0_CS] |= C0_IN_BUSY;
         break;
     case EP0_CS:

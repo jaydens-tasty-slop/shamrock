@@ -8,7 +8,8 @@ USB/IP server, the protocol Linux has for USB devices on other machines.
 
     build/shamrock yp3 package=FILE usbip=3240
 
-It listens on 127.0.0.1 only, and only when asked to. Without `usbip=` the cable leads to a
+It listens on 127.0.0.1 only, and only when asked to. With `usb=full` as well, the PC's port
+has no high speed, like one behind an old hub. Without `usbip=` the cable leads to a
 charger. The player's time passes only with `run`:
 
     key usb down        plugs the cable in; `key usb up` pulls it out
@@ -35,7 +36,9 @@ the server adds it, so that nobody takes an emulated player for a real one.
 
 ## What it is like
 
-- Full speed, one packet at a time, each with its time on the bus. An emulated YP3 is read at
+- One packet at a time, each with its time on the bus. The YP4, M7 and D30 come up at high
+  speed if their driver asks for it (POWER's HSENAB) and the port has it; no Rockbox does so
+  yet. All others run at full speed. An emulated YP3 is read at
   1.1 MB/s and written at 0.9 to 1.0 MB/s; a real one reached 1.0 and 0.9. The TS17 and the
   TS28 are high-speed devices; here they fall back to full speed, read at 0.7 to 0.8 MB/s and
   written at 0.3 MB/s. That says nothing about the players' own speed.

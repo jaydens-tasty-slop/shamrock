@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The PC's side of a USB port: it finds the player, asks what it is, and
- * carries transfers at the pace of a full-speed bus. */
+ * carries transfers at the pace of the bus. */
 #ifndef SHAMROCK_USBHOST_H
 #define SHAMROCK_USBHOST_H
 #include <stddef.h>
@@ -24,8 +24,9 @@ enum { URB_STALL = -32, URB_NO_ANSWER = -71, URB_OVERFLOW = -75, URB_UNLINKED = 
        URB_GONE = -108, URB_SHORT = -121 };
 
 struct usbhost;
-/* came: the player has been asked everything; gone: it left or was reset. */
-struct usbhost *usbhost_new(struct usb_port *p, void (*came)(void *ctx),
+/* full_speed: a port without high speed. came: the player has been asked
+ * everything; gone: it left or was reset. */
+struct usbhost *usbhost_new(struct usb_port *p, bool full_speed, void (*came)(void *ctx),
                             void (*gone)(void *ctx), void *ctx);
 void usbhost_free(struct usbhost *h);
 /* Its device descriptor (18 bytes) and its configuration's, or NULL. */
