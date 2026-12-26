@@ -75,8 +75,9 @@ def main():
 
     q = Player(name, package, 4100)
     q.watch(40)
-    q.volts(4203)
-    check("a charge goes on past 4152", q.watch(60), [True])
+    for mv in 4203, 4245:
+        q.volts(mv)
+        check(f"a charge goes on at {mv}", q.watch(60), [True])
     q.pmu(0x30, q.pmu(0x30) | FULL)
     check("  the chip's full ends it", q.watch(5), [True, False])
     q.volts(4100)
@@ -88,8 +89,8 @@ def main():
 
     q = Player(name, package, 4000)
     q.watch(40)
-    q.volts(4302)
-    check("4300 ends it", q.watch(90), [True, False])
+    q.volts(4259)
+    check("4250 ends it", q.watch(90), [True, False])
 
     if "nolimit" not in sys.argv:
         q = Player(name, package, 4000)
