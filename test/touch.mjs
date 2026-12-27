@@ -13,11 +13,10 @@ browser.serve['/builds.json'] = JSON.stringify({ builds: [{ id: 'dev', title: 'R
 browser.serve['/dev.tar.xz'] = PACKAGE;
 
 // The middle of the title, of Settings in the main menu, and of a row in its list, and
-// where a drag starts. The D30's title has no arrow: its Power key goes back, to
-// the main menu with Settings in ROW.
+// where a drag starts, and the arrow in the title.
 // The vanilla flavour has Rockbox's own theme, whose rows are as high as its font asks.
-const [TITLE, SETTINGS, AGAIN, ROW, LOW] = { d30: [20, 245, 122, 122, 240], 'ts28-vanilla': [38, 251, 198, 92, 270],
-  'yp3-t28m-vanilla': [30, 219, 219, 78, 270] }[player] ?? [34, 212, 212, 98, 270], ARROW = player !== 'd30';
+const [TITLE, SETTINGS, AGAIN, ROW, LOW, ARROW = 18] = { d30: [40, 268, 212, 98, 240, 40], 'ts28-vanilla': [38, 251, 198, 92, 270],
+  'yp3-t28m-vanilla': [30, 219, 219, 78, 270] }[player] ?? [34, 212, 212, 98, 270];
 // Panel coordinates to the page's
 const on = (x, y) => at('#screen', (x + .5) / PLAYERS[player].screen.width, (y + .5) / PLAYERS[player].screen.height);
 // The picture once it has changed from what it was and is still again.
@@ -43,7 +42,6 @@ async function stroke(x, y, x2, y2, hold = 0) {
   await Promise.all([...sent, touch('touchEnd')]);
   return answer(before);
 }
-const power = async before => { await tap('#controls .key'); return answer(before); };
 
 try {
   await size(390, 844, 3, true);
@@ -57,9 +55,9 @@ try {
   const inside = await tapAt(120, SETTINGS); await shot('touch-3-settings');
   check('a tap opens a row', inside !== home);
   check('the screen is lit', await js(`+getComputedStyle(document.getElementById('screen')).opacity > .5`));
-  const back = await (ARROW ? tapAt(18, TITLE) : power(inside)); await shot('touch-4-back');
+  const back = await tapAt(ARROW, TITLE); await shot('touch-4-back');
   // the menu again, with the row that was opened marked
-  check(ARROW ? 'a tap on the title goes back' : 'Power goes back', back !== inside && await tapAt(120, AGAIN) === inside);
+  check('a tap on the title goes back', back !== inside && await tapAt(120, AGAIN) === inside);
   const deeper = await tapAt(120, ROW); await shot('touch-5-deeper');
   await stroke(120, LOW, 120, LOW - 120, 300); await shot('touch-6-drag');
   check('a drag scrolls the list', await picture() !== deeper);
