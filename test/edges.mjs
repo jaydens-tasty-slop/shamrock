@@ -30,7 +30,9 @@ const { [engine]: kind } = createRequire(import.meta.url)(process.env.PLAYWRIGHT
 let failed = 0;
 const check = (what, ok, got = '') => { if (!ok) failed++; console.log(`edges: ${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ' ' + JSON.stringify(got)}`); };
 const PROFILES = process.env.PROFILES || path.join(import.meta.dirname, '../build');    // a folder in memory where the disk is busy
-const BAR = 26, W = 240, H = 320, SONG = [[120, 55], [120, 55], [120, 55]];
+// the song's three rows; Settings, first and once it is marked; the arrow; the last row
+const [W, H] = player === 'd30' ? [240, 296] : [240, 320], BAR = 26;
+const [SONG, SETTINGS, AGAIN, ARROW, LAST] = player === 'd30' ? [98, 268, 212, [40, 40], 290] : [55, 212, 212, [18, 34], 316];
 
 async function layout(name, height, inset) {
   // on a busy PC a page now and then waits for its worker for ever: start over
@@ -113,14 +115,14 @@ async function once(name, height, inset) {
     await page.waitForTimeout(9000); await still();
     await tap(90, 36);                  // closes a new card's welcome screen
     await still(1000); await shot('menu');
-    for (const [x, y] of SONG) { await tap(x, y); await page.waitForTimeout(1500); await shot('song'); }
+    for (let i = 0; i < 3; i++) { await tap(120, SONG); await page.waitForTimeout(1500); await shot('song'); }
     await page.waitForTimeout(4000); await shot('playing');
     const up = () => drag([r.left + r.width / 2, r.top + r.height - 3], [r.left + r.width / 2, r.top + r.height - 230], 110);
     await up(); await page.waitForTimeout(1500);
-    const before = await still(1000), inside = await tap(120, 212); await shot('settings');
+    const before = await still(1000), inside = await tap(120, SETTINGS); await shot('settings');
     check(`${name}: a tap opens Settings`, inside !== before);
-    const home = await tap(18, 34);     // the row that was opened is marked now
-    check(`${name}: and again`, await tap(120, 212) === inside);
+    const home = await tap(...ARROW);     // the row that was opened is marked now
+    check(`${name}: and again`, await tap(120, AGAIN) === inside);
     await page.touchscreen.tap(on(120, 0)[0], r.top - 15); await page.touchscreen.tap(on(120, 0)[0], r.top + r.height + 15); await page.waitForTimeout(1200);
     check(`${name}: taps beside the screen do nothing`, await still() === inside);
     const top = r.top, bottom = r.top + r.height, mid = r.left + r.width / 2;
@@ -140,7 +142,7 @@ async function once(name, height, inset) {
       for (let i = 0; i < +times; i++) {
         if (await picture() !== inside) {           // back to Settings, whatever happened
           for (let n = 0; n < 4 && await still() !== home; n++) { await up(); await page.waitForTimeout(1200); }
-          await tap(120, 212);
+          await tap(120, AGAIN);
         }
         if (await picture() !== inside) { got.push('lost'); continue; }
         await page.waitForTimeout(i * 7);           // at different moments of the player's look at its panel
@@ -152,8 +154,8 @@ async function once(name, height, inset) {
       check(`${name}: ${what}: ${good} of ${times}`, good === +times, got);
     }
     // taps on the outermost rows are the screen's as ever
-    if (await picture() !== inside) { await up(); await page.waitForTimeout(1200); await tap(120, 212); }
-    const last = await tap(120, 316); await shot('last-row');
+    if (await picture() !== inside) { await up(); await page.waitForTimeout(1200); await tap(120, AGAIN); }
+    const last = await tap(120, LAST); await shot('last-row');
     check(`${name}: a tap on the last rows opens what is there`, last !== inside && last !== home);
     const moved = await page.evaluate(() => [scrollX, scrollY, visualViewport.scale, String(getSelection())].join());
     check(`${name}: the page didn't scroll, zoom or select`, moved === '0,0,1,', moved);
