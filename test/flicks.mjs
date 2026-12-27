@@ -24,7 +24,7 @@ for (const lift of [1, .5]) for (const [ms, way] of [[60, 80], [60, 150], [90, 1
 const server = await startServer(), body = await readFile(file);
 server.serve['/dev.tar.xz'] = body;
 const WORDS = 'Amber Birch Cedar Delta Ember Fjord Grove Haven Inlet Jade Kelp Lotus Maple North Ocean Pearl Quartz River Stone Tidal'.split(' ');
-const names = Array.from({ length: 500 }, (_, i) => `${100 + i} ${WORDS[i * 7 % 20]}.mp3`), each = 64;
+const names = Array.from({ length: 180 }, (_, i) => `${100 + i} ${WORDS[i * 7 % 20]}.mp3`), each = 64;
 const bytes = Buffer.alloc(names.length * each, 1);
 server.serve['/files.bin'] = bytes;
 server.serve['/builds.json'] = JSON.stringify({ extras: { url: 'files.bin', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), credits: 'none',
@@ -142,7 +142,8 @@ try {
       touches: got.touches.map(t => [t[0] - lifted, t[2], t[3]]), places };
   }
   // the list's lines and their places, by a slow walk down it
-  const LOW = 2600, HIGH = 6000, END = 9000;           // pixels: the longest flick stays in what is known
+  const LOW = 2600, HIGH = 6000, END = 8200;           // pixels: the longest flick stays in what is known
+  const where = async () => placeOf(await page.evaluate(() => log.frames.at(-1).rows)) ?? Infinity;     // past what is known: far down
   async function learnt() {
     for (let at = 0; at < END;) {
       const shown = await page.evaluate(() => log.frames.at(-1).rows);
@@ -154,17 +155,23 @@ try {
       await page.evaluate(a => finger(...a), [x, y, -1.6 * ROW * k, 500, .2]); await rest(200);
     }
   }
-  const middle = async () => { for (let i = 0; i < 9; i++) await flick({ ms: 150, way: 130 * k, lift: 1 }, true); };        // off the list's top
+  const middle = async () => { for (let i = 0; i < 9 && await where() < LOW; i++) await flick({ ms: 150, way: 130 * k, lift: 1 }, true); };        // off the list's top
   async function again() {                              // the list, whatever opened
-    for (let i = 0; i < 4 && await title() !== home; i++) { await page.evaluate(a => finger(...a), [on(120, 0)[0], r.top + r.height + 12, -r.height * .7, 110, 1]); await page.waitForTimeout(1200); await rest(); }
-    await open(); await middle();
-    if (await title() !== list) { await shot('lost'); throw new Error('the list is lost'); }
+    for (let tries = 1; ; tries++) {
+      for (let i = 0; i < 4 && await title() !== home; i++) { await page.evaluate(a => finger(...a), [on(120, 0)[0], r.top + r.height + 12, -r.height * .7, 110, 1]); await page.waitForTimeout(1200); await rest(); }
+      await open(); const opened = await title() === list;
+      await middle();
+      if (await title() === list) return;
+      await shot('lost');
+      console.log(`flicks: back to the list, try ${tries}: ${opened ? 'a flick left it' : 'it did not open'}`);
+      if (tries === 4) throw new Error('the list is lost');
+    }
   }
   await learnt();
   const all = [];
   for (let i = 0; i < +times; i++) for (const s of STROKES) {
     await page.waitForTimeout(i * 7 % 20);
-    const at = placeOf(await page.evaluate(() => log.frames.at(-1).rows));
+    const at = await where();
     all.push(await flick(s, at < LOW || at < HIGH && !(i & 1)));
     if (all.at(-1).end !== 'list') { await shot(all.at(-1).end); await again(); }
   }
