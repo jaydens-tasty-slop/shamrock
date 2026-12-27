@@ -3,7 +3,8 @@
  * beside it, made the first time it runs and dropped when it is written to.
  * The clock and interrupts are looked at after taken branches and after
  * anything that can change them. Costs are the Cortex-M4's to within a cycle
- * or so, plus the flash's fetch time. */
+ * or so, plus the flash's fetch time.
+ * Written after reading parts of QEMU and rsemu: see THIRD-PARTY.md. */
 #include <stdlib.h>
 #include <string.h>
 #include "cpu.h"

@@ -127,4 +127,5 @@ player's `--flavour vanilla` too.
 - `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.
 
-Licence: GPL-2.0-or-later, like Rockbox. See `LICENSE` and `THIRD-PARTY.md`.
+Licence: GPL-2.0-or-later, like Rockbox (`LICENSE`). Shamrock is a derived work: it learned from QEMU,
+rsemu, zmu and mini-gdbstub, and contains XZ Embedded. `THIRD-PARTY.md` says what came from where.

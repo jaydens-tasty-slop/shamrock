@@ -3,7 +3,7 @@
  * Cortex-M4. Rockbox's threads are GDB's, by the thread table that GDB itself
  * finds in the ELF file (qSymbol), and its plugins and codecs are GDB's shared
  * libraries: the server stops at the core's loaders to learn which one went
- * where. */
+ * where. Written after reading about mini-gdbstub's source: see THIRD-PARTY.md. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>

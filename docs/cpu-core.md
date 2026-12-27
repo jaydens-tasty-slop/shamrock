@@ -79,7 +79,8 @@ threads and is fast enough on the phone.
 ## Ours
 
 `emu/cpu.c`, `emu/decode.c` and `emu/fpu.c`: about 2,650 lines for ARMv7E-M with
-its single-precision FPU, which many games are built for. shamrock.wasm, with
+its single-precision FPU, which many games are built for. Parts of QEMU's and
+rsemu's source were read before it was written: see `THIRD-PARTY.md`. shamrock.wasm, with
 the YP3's hardware and the package loader, is 107 KB (43 KB gzipped). It needs
 no threads.
 
