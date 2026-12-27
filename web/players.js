@@ -96,8 +96,8 @@ export const PLAYERS = {
       { key: 'voldown', label: 'Vol −' },
       { key: 'volup', label: 'Vol +' },
     ],
-    keyboard: { ...VOLUME, Backspace: ['power'], Escape: ['power'], KeyP: ['power'], End: ['power'] },
-    help: 'Click the screen to touch it. + and − for volume, Esc or P for Power: a tap is Back, held Home.',
+    keyboard: { ...VOLUME, KeyP: ['power'], End: ['power'] },
+    help: 'Click the screen to touch it: swipe in from the left for Back, up from the bottom for Home. + and − for volume, P for Power: a tap locks.',
   },
   'ts17': {
     title: 'TS17',
