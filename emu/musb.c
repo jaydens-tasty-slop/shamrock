@@ -364,7 +364,9 @@ uint32_t musb_read(struct musb *u, unsigned reg, unsigned size)
         if (reg == INTRUSB)
             u->intrusb = 0;
         break;
-    case FRAME: v = u->port.connected ? u->m->now / 1000000 & 0x7ff : 0; break;
+    case FRAME:     /* a charger starts none */
+        v = u->port.connected && u->port.turn ? u->m->now / 1000000 & 0x7ff : 0;
+        break;
     case TXMAXP: v = e->txmaxp; break;
     case TXCSR: v = e->txcsr; break;
     case RXMAXP: v = e->rxmaxp; break;
