@@ -78,7 +78,7 @@ FILES = {"yp3": (["run 7000", *press("up", "left"), *press("select")], press("se
 def play(player: str, package: str, file: Path, out: Path, wps: str = "") -> str:
     """The first file on the card, played from Files; the seconds it took"""
     settings = file.with_suffix(".cfg")
-    settings.write_text("volume: 0\nshuffle: off\nrepeat: off\ndithering enabled: off\n" + wps)
+    settings.write_text("talk menu: off\nvolume: 0\nshuffle: off\nrepeat: off\ndithering enabled: off\n" + wps)
     there, start = FILES[player]
     parts = [out.with_suffix(f".{n}.wav") for n in range(3)]
     lines = [*there, f"wav {parts[0]}", *start, "run 1200", f"wav {parts[1]}", f"run {WHOLE_MS}",
