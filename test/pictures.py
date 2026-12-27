@@ -7,7 +7,9 @@ plays, each in an emulator of its own:
 
 A player that stops, a picture whose four colours aren't on the screen, or a
 song that isn't heard meanwhile fails (on the YP3 and the YP3-T28M any plugin
-ends the music: there it isn't listened to). OUT gets pictures.png, for a look. Needs
+ends the music: there it isn't listened to). A touch player's viewer has a hint
+over the first picture, which a tap closes, and where a picture needs the
+music's memory it asks: the same tap answers, the next one closes the hint. OUT gets pictures.png, for a look. Needs
 build/shamrock, ffmpeg, numpy and Pillow."""
 
 import argparse
@@ -18,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 from everything import HOME, Player, sheets
-from gestures import stroke
+from gestures import stroke, tap
 from PIL import Image
 from sound import press, read
 
@@ -78,20 +80,21 @@ def main() -> None:
         name, size, how = this
         path, sound = a.out / name, a.out / f"{name}.wav"
         draw(path, size, how)
-        (_, before, after), state = player.run(
+        more = [*tap(120, 225), "run 8000", "fb"] * 2 if player.touch else []
+        (_, before, *after), state = player.run(
             name, [("file", "/song.mp3"), ("file", f"/{name}")],
             [*player.item(0), "run 4000", *back, "run 500", *player.item(0), "run 800", "fb",
-             *player.item(1), "run 60000", f"wav {sound}", "run 2000", "wav -", "fb"],
+             *player.item(1), "run 60000", f"wav {sound}", "run 2000", "wav -", "fb", *more],
             {"song.mp3": song, name: path})
         heard = read(sound)
         sound.unlink()
         if state != "running":
             failed.append(f"{name}: the player is {state}")
-        elif n := missing(after, "grey" in name):
+        elif n := min(missing(s, "grey" in name) for s in after):
             failed.append(f"{name}: {n} of its {len(COLOURS)} colours are missing")
         elif not a.player.startswith("yp3") and (len(heard) < 1.5 * 44100 or abs(heard).max() < .005):
             failed.append(f"{name}: no song")
-        return name, [before, after]
+        return name, [before, *after]
 
     with ThreadPoolExecutor(a.jobs) as pool:
         sheets(a.out, "pictures", list(pool.map(picture, PICTURES)))
