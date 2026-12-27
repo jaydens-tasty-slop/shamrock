@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WIDTH, HEIGHT, STATUS_BAR = 240, 320, 26
+STATUS_BAR = 26
 BOOT_MS = 8000       # the screen goes dark at 17 s, and a tap then only lights it
 STEP = 8                # ms between a stroke's points
 
@@ -31,8 +31,8 @@ def stroke(x: int, y: int, x2: int, y2: int, hold: int = 0, ms: int = 150) -> li
     return [*lines, f"run {hold}", f"touch 0 {x2} {y2} up", "run 2000"]
 
 
-# each with the screen it leaves
-STEPS = {
+# each with the screen it leaves, on the 240x320 players
+TALL = {
     "home": tap(90, 36),        # closes a new card's welcome screen
     "settings": tap(120, 212),
     "back": stroke(3, 160, 170, 160),
@@ -45,20 +45,34 @@ STEPS = {
     "shuffle on": [*tap(120, 117), *tap(120, 73)],
     "shuffle off again": [*tap(120, 73), *tap(120, 73)],
 }
+# the D30's 240x296: a new card has no welcome screen, and four rows show
+WATCH = {
+    "home": ["run 500"],
+    "settings": tap(120, 268),
+    "back": stroke(4, 150, 190, 150),
+    "settings again": tap(120, 212),
+    "deeper": tap(120, 98),
+    "dragged": stroke(120, 240, 120, 120, hold=300),
+    "home again": stroke(120, 290, 120, 110),
+    "shuffle off": [*tap(120, 212), *tap(120, 155), *tap(120, 98)],
+    "shuffle on": [*tap(120, 155), *tap(120, 98)],
+    "shuffle off again": [*tap(120, 98), *tap(120, 98)],
+}
 
 
 def wrong(player: str, package: str, later: int) -> list[str]:
     """What went wrong with everything LATER ms later"""
+    steps, width, height = (WATCH, 240, 296) if player == "d30" else (TALL, 240, 320)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         lines = [f"run {BOOT_MS + later}"]
-        for name, does in STEPS.items():
+        for name, does in steps.items():
             lines += [*does, f"fb {folder}/{name.replace(' ', '-')}"]
         r = subprocess.run([ROOT / "build/shamrock", player, f"package={package}", "time=1766430000"],
                        input="\n".join(lines) + "\n", capture_output=True, text=True, check=True)
         if "error" in r.stdout:
             raise SystemExit(r.stdout)
         shown = {name: (Path(folder) / name.replace(" ", "-")).read_bytes()
-                 [-WIDTH * (HEIGHT - STATUS_BAR) * 3:] for name in STEPS}
+                 [-width * (height - STATUS_BAR) * 3:] for name in steps}
     return [what for what, ok in {
         "a tap opens a row": shown["settings"] != shown["home"],
         "a swipe from the left edge goes back": shown["back"] != shown["settings"]
