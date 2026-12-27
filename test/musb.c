@@ -17,8 +17,9 @@ enum { BYTES = 5000 };
 static struct machine machine;
 static struct musb *u;
 static unsigned in_reset, bulk;         /* packet size it settled on */
+static bool one;                        /* RXMAXP set for one packet at a time, as the SL6806's stock does */
 static uint8_t address;
-static bool came, done;
+static bool came, done, ending;
 
 void machine_log(struct machine *m, const char *format, ...) { (void)m, (void)format; }
 
@@ -27,7 +28,7 @@ static void wr(unsigned reg, uint32_t v, unsigned size) { musb_write(u, reg, v, 
 static void wake(struct usb_port *p) { (void)p; }
 static void on_came(void *ctx) { (void)ctx; came = true; }
 static void on_gone(void *ctx) { (void)ctx; came = false; }
-static void on_done(void *ctx, struct urb *urb) { (void)ctx; assert(!urb->status); done = true; }
+static void on_done(void *ctx, struct urb *urb) { (void)ctx; assert(!urb->status || ending); done = true; }
 
 /* ---- the driver ---- */
 static void answer(const uint8_t *d, unsigned n)
@@ -72,7 +73,7 @@ static void driver(void)
         bulk = rd(POWER, 1) & HSMODE ? 512 : 64;
         wr(INDEX, 1, 1);
         wr(TXMAXP, bulk, 2);
-        wr(RXMAXP, bulk, 2);
+        wr(RXMAXP, one && bulk == 512 ? 0x401 : bulk, 2);
         wr(RXCSR + 1, AUTO_CLEAR >> 8, 1);
     }
     if (rd(INTRTX, 2) & 1)
@@ -175,11 +176,71 @@ static void plug_in(bool sl6806, uint8_t power, bool full_port, bool high)
     usbhost_free(h);
 }
 
+/* 16 MB at high speed, every packet by its count: how many until the count is
+ * wrong with the packet there, 0 for never */
+static unsigned until_lost(bool one_packet)
+{
+    enum { MUCH = 16 << 20 };
+    one = one_packet;
+    machine.now = 0;
+    came = false;
+    u = musb_new(&machine, 41, 42, true, wake);
+    struct usbhost *h = usbhost_new(musb_port(u), false, on_came, on_gone, NULL);
+    musb_clock(u, true);
+    musb_reset(u);
+    musb_cable(u, true);
+    wr(POWER, HSENAB | SOFTCONN, 1);
+    run(300, true);
+    assert(came && bulk == 512);
+    uint8_t *sent = malloc(MUCH);
+    for (unsigned i = 0; i < MUCH; i++)
+        sent[i] = rand();
+    struct urb out = { .ep = 1, .data = sent, .length = MUCH, .complete = on_done };
+    done = false;
+    usbhost_submit(h, &out);
+    unsigned packets = 0, lost = 0;
+    wr(INDEX, 1, 1);
+    wr(RXCSR + 1, one ? 0 : AUTO_CLEAR >> 8, 1);
+    while (!done && !lost) {
+        run(1, false);
+        for (; rd(RXCSR, 2) & READY; run(1, false)) {
+            assert(!one || !(rd(RXCSR, 2) & FULL));
+            if (rd(RXCOUNT, 2) != 512) {
+                lost = packets + 1;
+                assert(!rd(RXCOUNT, 2));
+            }
+            for (unsigned i = 0; i < 128; i++) {
+                uint32_t v = rd(FIFO + 4, 4);
+                assert(!memcmp(&v, sent + packets * 512 + i * 4, 4));
+                if (lost && !i)
+                    assert(rd(RXCOUNT, 2) == (rd(RXCSR, 2) & FULL ? 0 : 0xfffc));
+            }
+            if (lost)
+                break;
+            packets++;
+            if (one) {
+                wr(RXCSR, 0, 2);
+                assert(!(rd(RXCSR, 2) & READY));
+            }
+        }
+    }
+    assert(lost || packets == MUCH / 512);
+    one = false;
+    ending = true;                      /* what was left of the transfer */
+    usbhost_free(h);
+    ending = false;
+    free(sent);
+    return lost;
+}
+
 int main(void)
 {
     plug_in(true, HSENAB, false, true);
     plug_in(true, HSENAB, true, false);
     plug_in(true, 0, false, false);
     plug_in(false, HSENAB, false, false);
+    unsigned lost = until_lost(false);
+    printf("SL6806, two packets held: the count is wrong at packet %u\n", lost);
+    assert(lost && !until_lost(true));
     puts("ok");
 }

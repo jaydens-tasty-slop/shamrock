@@ -203,13 +203,14 @@ def main():
         print(f"reading: {1024 * 1000 / (now - at):.0f} KB/s")
         data = random.Random(1).randbytes(128 * 512)
         at = now
-        for lba in range(last - 2047, last, 128):
+        much = 32768 if d.high else 2048    # high speed: enough to meet a wrong receive count (emu/musb.c)
+        for lba in range(last + 1 - much, last, 128):
             d.sectors(lba, data)
         now = float(p("run 0").split()[0])
-        print(f"writing: {1024 * 1000 / (now - at):.0f} KB/s")
+        print(f"writing: {much / 2 * 1000 / (now - at):.0f} KB/s")
         p(f"card {tmp}/after.img")
         with open(f"{tmp}/after.img", "rb") as f:
-            assert f.read() == card[:-2048 * 512] + data * 16
+            assert f.read() == card[:-much * 512] + data * (much // 128)
 
         # pulled out in the middle of a write, and in again
         d.submit(1, struct.pack("<4sIIBBB16s", b"USBC", 99, 65536, 0, 0, 10,

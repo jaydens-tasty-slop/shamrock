@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Registers and what was measured of them: Rockbox's usb-regs-yp3.h and the
  * driver beside it; the rest is as in Mentor's MUSB. One packet per FIFO, but
- * the SL6806's EP1 OUT FIFO holds two (measured at full speed; that it does at
- * high speed is a guess). What a release costs while the next packet comes in
- * isn't here, nor that its DMA misses packets that wait when it starts. */
+ * the SL6806's EP1 OUT FIFO holds two unless RXMAXP is more than half of it
+ * (measured at both speeds; its size, 1024, is a guess from that). With two at
+ * high speed RXCOUNT loses one now and then. What a release costs while the
+ * next packet comes in isn't here, nor that its DMA misses packets that wait
+ * when it starts. */
 #include <stdlib.h>
 #include <string.h>
 #include "musb.h"
@@ -23,11 +25,14 @@ enum { TX_READY = 0x01, TX_NOT_EMPTY = 0x02, TX_FLUSH = 0x08, TX_SEND_STALL = 0x
 enum { RX_READY = 0x01, RX_FULL = 0x02, RX_FLUSH = 0x10, RX_SEND_STALL = 0x20,
        RX_SENT_STALL = 0x40, RX_DMA = 0x2000, RX_AUTO_CLEAR = 0x8000 };
 enum { DMA_ON = 1, DMA_TX = 2, DMA_IRQ = 8 };
-enum { ENDPOINTS = 4 };
+enum { ENDPOINTS = 4, EP1_FIFO = 1024 };
+/* RXCOUNT was wrong after 1 to 8 MB of 512-byte packets; what makes it so is
+ * not known: here every so many releases with the second packet in */
+enum { LOSES_COUNT = 4000 };
 
 /* n bytes in it, those before at read. An OUT FIFO's oldest packet is its first
  * bytes; endpoint 0 has only one and doesn't count it. */
-struct fifo { uint8_t data[2 * USB_PACKET_MAX]; unsigned n, at, first, packets; };
+struct fifo { uint8_t data[2 * USB_PACKET_MAX]; unsigned n, at, first, packets, lost; };
 struct endpoint {
     uint16_t txmaxp, txcsr, rxmaxp, rxcsr;
     struct fifo tx, rx;
@@ -37,6 +42,7 @@ struct musb {
     struct machine *m;
     unsigned irq, dma_irq;
     bool sl6806, clock, cable;
+    unsigned seconds;               /* releases with a second packet in, at high speed */
     uint8_t r[MUSB_SIZE];           /* those that only hold what was written */
     uint16_t intrtx, intrrx;
     uint8_t intrusb, dma_intr;
@@ -84,12 +90,13 @@ static void connection(struct musb *u)
 static bool full(const struct musb *u, unsigned ep)
 {
     const struct endpoint *e = &u->ep[ep];
-    return e->rx.packets == (u->sl6806 && ep == 1 ? 2 : 1);
+    return e->rx.packets >= (u->sl6806 && ep == 1 && e->rxmaxp <= EP1_FIFO / 2 ? 2 : 1);
 }
 
 /* RXCOUNT: what there is to read, with what has come of a packet still on the
  * bus (measured). With two in it reads 64 (measured, at full speed): that it
- * never says more than one packet's size is a guess from that. */
+ * never says more than one packet's size is a guess from that. Once it has
+ * lost a packet it stays that much short, below 0 too (measured). */
 static unsigned count(const struct musb *u, unsigned ep)
 {
     const struct fifo *f = &u->ep[ep].rx;
@@ -101,7 +108,7 @@ static unsigned count(const struct musb *u, unsigned ep)
         uint64_t left = (p->busy - u->m->now) * (p->high ? 480 : 12) / 8000;
         n += left < p->coming ? p->coming - left : 0;
     }
-    return n < max ? n : max;
+    return ((n < max ? n : max) - f->lost) & 0xffff;
 }
 
 static void comes_in(struct musb *u, unsigned ep, const uint8_t *data, unsigned n)
@@ -129,7 +136,9 @@ static void release(struct musb *u, unsigned ep)
     memmove(f->data, f->data + f->first, f->n);
     f->at = f->at > f->first ? f->at - f->first : 0;
     f->first = f->n;
-    if (!--f->packets)
+    if (--f->packets && u->port.high && ++u->seconds % LOSES_COUNT == 0)
+        f->lost += f->first;
+    if (!f->packets)
         e->rxcsr &= ~RX_READY;
     else if (!(e->rxcsr & RX_DMA))
         u->intrrx |= 1u << ep;
@@ -319,7 +328,7 @@ static void bus_reset(struct usb_port *p)
     for (unsigned i = 0; i < ENDPOINTS; i++) {
         struct endpoint *e = &u->ep[i];
         e->txcsr = e->rxcsr = 0;
-        e->tx.n = e->rx.n = e->rx.at = e->rx.packets = 0;
+        e->tx.n = e->rx.n = e->rx.at = e->rx.packets = e->rx.lost = 0;
     }
     p->high = p->offers_high && u->sl6806 && u->r[POWER] & HSENAB;
     u->r[POWER] = (u->r[POWER] & ~HSMODE) | (p->high ? HSMODE : 0);

@@ -37,8 +37,9 @@ the server adds it, so that nobody takes an emulated player for a real one.
 ## What it is like
 
 - One packet at a time, each with its time on the bus. The YP4, M7 and D30 come up at high
-  speed if their driver asks for it (POWER's HSENAB) and the port has it; no Rockbox does so
-  yet. All others run at full speed. An emulated YP3 is read at
+  speed if their driver asks for it (POWER's HSENAB) and the port has it; no released
+  Rockbox does so yet. There the receive count goes wrong now and then while the buffer may
+  hold two packets, as on a real YP4: RXMAXP = 0x401 makes it hold one. All others run at full speed. An emulated YP3 is read at
   1.1 MB/s and written at 0.9 to 1.0 MB/s; a real one reached 1.0 and 0.9. The TS17 and the
   TS28 are high-speed devices; here they fall back to full speed, read at 0.7 to 0.8 MB/s and
   written at 0.3 MB/s. That says nothing about the players' own speed.
