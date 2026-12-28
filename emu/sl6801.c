@@ -1007,6 +1007,8 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->panel = panel_new(&m->now, board->width, board->height, board->col_offset,
                          board->row_offset, board->normal_inverted);
     m->panel->corner_radius = board->corner_radius;
+    if (board->te_period_us)
+        m->panel->te_period_ns = board->te_period_us * US;
     m->card = card;
     s->usb = musb_new(m, 41, 42, board->sl6806, usb_wake);
     m->usb = musb_port(s->usb);
