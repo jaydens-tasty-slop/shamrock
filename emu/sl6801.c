@@ -104,6 +104,8 @@ static void usb_wake(struct usb_port *p)
 #define AUDIO_PLL0  0x40080010u
 #define CLK_CPU     0x40080040u
 #define CLK_NOR     0x400800a0u
+#define CLK_GATES0  0x40080060u     /* those that are on: 0 to 0x1f */
+#define CLK_GATE_CPU1 (1u << 0)
 #define CLK_GATES1  0x40080064u     /* those that are on: 0x20 to 0x3f */
 #define CLK_GATE_USB (1u << 3)
 
@@ -798,6 +800,9 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
     case PLL2: case CLK_CPU: case CLK_NOR:
         R(s, a) = v;
         clocks(s);
+        return;
+    case CLK_GATES0:                    /* there is no second core here */
+        R(s, a) = v & ~CLK_GATE_CPU1;
         return;
     case CLK_GATES1:
         R(s, a) = v;
