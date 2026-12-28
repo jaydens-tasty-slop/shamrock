@@ -54,6 +54,7 @@ static const struct sl6801_board d30 = {
     .normal_inverted = true,            /* its init list turns it over; the player's picture is right */
     .panel_reset = PANEL_RESET, .lcd_quad = true, .backlight_pwm = 3,
     .lcd_byte_ns = 107, .lcd_div = 10,  /* measured: a frame in 15.2 ms */
+    .te_period_us = 16700,          /* a guess until it is measured */
     .firm = 0x10000,
     .corner_radius = 66,            /* Rockbox's LCD_CORNER_RADIUS (config/d30.h) */
     .i2c_bus = 1,

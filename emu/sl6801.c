@@ -25,7 +25,7 @@
 #define MS 1000000ull
 
 enum { EV_LCD, EV_DAC, EV_ADC, EV_PMU, EV_SLOW_CLOCK, EV_WATCHDOG, EV_SD,
-       EV_I2C, EV_I2C1, EV_KEY_LONG, EV_XFER, EV_USB, EVENTS };
+       EV_I2C, EV_I2C1, EV_KEY_LONG, EV_XFER, EV_USB, EV_TE, EVENTS };
 
 /* A PWM channel's period and duty */
 #define PWM_LEVEL(channel) (0x40084024u + 0x20 * (channel))
@@ -301,6 +301,21 @@ static bool xfer_write(struct sl6801 *s, uint32_t a, uint32_t v)
 #define LCD_DONE    0x80000000u
 #define LCD_BUSY    0x60000000u
 #define LCD_CONTROL LCD(0x20)
+#define LCD_ENABLES LCD(0x10)           /* the interrupts, at their status bits */
+#define LCD_TE      (1u << 27)          /* the panel's TE output rose */
+#define IRQ_LCD     74
+
+static void lcd_line(struct sl6801 *s)
+{
+    if (s->board->te_period_us)
+        irq_line(&s->m, IRQ_LCD, (R(s, LCD_ENABLES) & R(s, LCD_STATUS) & (LCD_TE | LCD_DONE)) != 0);
+}
+
+static void next_te(struct sl6801 *s)
+{
+    uint64_t period = s->board->te_period_us * US;
+    schedule(s, EV_TE, period ? (s->m.now / period + 1) * period : NEVER);
+}
 
 /* The SL6806 sends each halfword's high byte first. */
 static void lcd_swapped(struct panel *p, const uint8_t *from, uint32_t n)
@@ -356,6 +371,7 @@ static void lcd_done(struct sl6801 *s)
 {
     int ch = dma_channel(s, 8, LCD_FIFO);
     R(s, LCD_STATUS) = (R(s, LCD_STATUS) & ~LCD_BUSY) | LCD_DONE;
+    lcd_line(s);
     if (ch >= 0)
         dma_done(s, ch);
 }
@@ -363,13 +379,20 @@ static void lcd_done(struct sl6801 *s)
 static bool lcd_write(struct sl6801 *s, uint32_t a, uint32_t v)
 {
     if (a == LCD_STATUS) {
-        R(s, a) &= ~(v & LCD_DONE);
+        R(s, a) &= ~(v & (LCD_DONE | LCD_TE));
+        lcd_line(s);
         return true;
     }
     if (a == LCD_CONTROL) {
         R(s, a) = v & ~1u;
         if (v & 1)
             lcd_start(s, v);
+        lcd_line(s);
+        return true;
+    }
+    if (a == LCD_ENABLES) {
+        R(s, a) = v;
+        lcd_line(s);
         return true;
     }
     return false;
@@ -862,6 +885,13 @@ static void run_events(struct machine *m)
             }
             break;
         }
+        case EV_TE:
+            if (m->panel->tearing_out && !m->panel->asleep) {
+                R(s, LCD_STATUS) |= LCD_TE;
+                lcd_line(s);
+            }
+            next_te(s);
+            break;
         case EV_KEY_LONG: pmu_event(s, 0x31, 0x20); break;
         }
     }
@@ -921,6 +951,7 @@ static void reset(struct machine *m)
     musb_reset(s->usb);
     if (musb_port(s->usb)->turn)
         schedule(s, EV_USB, m->now + 1);
+    next_te(s);
     clocks(s);
 
     /* and it copies the image's first 4 KiB to RAM and calls it */
