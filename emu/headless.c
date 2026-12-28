@@ -61,6 +61,8 @@ static void usage(void)
         "  trap ADDR =VALUE  or it only answers VALUE\n"
         "  call ADDR R0 R1   an interrupt that calls the guest function there\n"
         "  card FILE         the card's image as it is now\n"
+        "  pull              takes the card out; insert [FILE]: it is back, or the image\n"
+        "                    FILE is in its place\n"
         "  gdb PORT [ADDR]   let GDB connect to 127.0.0.1:PORT, during run too; ADDR: of\n"
         "                    __threads, so that its first stop names the right thread\n"
         "  usb               what the PC at the end of the cable sees\n"
@@ -70,6 +72,8 @@ static void usage(void)
 }
 
 static const char CANT_WRITE[] = "can't write the file";
+
+static struct sdcard *read_card(const char *name);
 
 /* A full disk shows only here. */
 static const char *closed(FILE *f)
@@ -396,6 +400,16 @@ static const char *command(char *line)
         const char *e = write_card(word[1]);
         if (e)
             return e;
+        puts("ok");
+    } else if (!strcmp(word[0], "pull") || !strcmp(word[0], "insert")) {
+        if (!s.m->card)
+            return "no card";
+        if (n == 2 && word[0][0] == 'i') {
+            if (access(word[1], R_OK))
+                return "can't read the file";
+            sdcard_swap(s.m->card, read_card(word[1]));
+        }
+        sdcard_pull(s.m->card, word[0][0] == 'p');
         puts("ok");
     } else if (!strcmp(word[0], "regs")) {
         uint32_t r[17];

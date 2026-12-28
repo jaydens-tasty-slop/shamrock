@@ -426,6 +426,7 @@ static void sd_command(struct sl6801 *s, uint32_t v)
                      : index ? SD_NO_REPLY : SD_NONE;
     if (kind == SD_NO_REPLY) {
         R(s, SD(0x34)) |= SD_TIMEOUT | SD_CMD_DONE;
+        s->sd_flags = 0;                /* and no data */
         return;
     }
     if (kind == SD_LONG)
@@ -447,6 +448,8 @@ static void sd_dma(struct sl6801 *s)
     uint32_t desc = R(s, SD(0x88)), left = R(s, SD(0x10)), total = left;
     bool write = s->sd_flags & (1u << 10);
 
+    if (!(s->sd_flags & (1u << 9)))
+        return;
     while (left) {
         uint8_t *dp = guest_ptr(&s->m, desc, 16), *buf;
         uint32_t d[4];

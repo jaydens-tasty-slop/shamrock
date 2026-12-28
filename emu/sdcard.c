@@ -35,11 +35,28 @@ void sdcard_reset(struct sdcard *c)
     c->app = false;
 }
 
+void sdcard_pull(struct sdcard *c, bool out)
+{
+    sdcard_reset(c);
+    c->out = out;
+}
+
+void sdcard_swap(struct sdcard *c, struct sdcard *from)
+{
+    struct sdcard old = *c;
+    *c = *from;
+    c->state = old.state;
+    c->app = old.app;
+    c->out = old.out;
+    *from = old;
+    sdcard_free(from);
+}
+
 #define PER_CHUNK (SD_CHUNK / SD_BLOCK)
 
 bool sdcard_read(struct sdcard *c, uint32_t lba, uint8_t *to)
 {
-    if (lba >= c->blocks)
+    if (c->out || lba >= c->blocks)
         return false;
     const uint8_t *chunk = c->chunks[lba / PER_CHUNK];
     if (chunk)
@@ -51,7 +68,7 @@ bool sdcard_read(struct sdcard *c, uint32_t lba, uint8_t *to)
 
 bool sdcard_write(struct sdcard *c, uint32_t lba, const uint8_t *from)
 {
-    if (lba >= c->blocks)
+    if (c->out || lba >= c->blocks)
         return false;
     uint8_t **chunk = &c->chunks[lba / PER_CHUNK];
     if (!*chunk && !(*chunk = calloc(1, SD_CHUNK)))
@@ -65,6 +82,8 @@ enum sd_response sdcard_command(struct sdcard *c, unsigned index, uint32_t arg,
                                 uint32_t r[4])
 {
     bool app = c->app;
+    if (c->out)
+        return index ? SD_NO_REPLY : SD_NONE;
     c->app = false;
     r[0] = c->state << 9 | READY_FOR_DATA;
     if (app && index == 41) {
@@ -72,6 +91,12 @@ enum sd_response sdcard_command(struct sdcard *c, unsigned index, uint32_t arg,
         r[0] = 0xc0ff8000u;         /* powered up, SDHC, 2.7-3.6 V */
         return SD_SHORT;
     }
+    /* a card answers these only at its address, or once selected with it */
+    if (((index == 9 || index == 13 || (index == 55 && c->state >= STBY)) &&
+         (c->state < STBY || arg >> 16 != RCA)) ||
+        ((index == 6 || index == 12 || (index >= 16 && index <= 25)) &&
+         c->state != TRAN) || (index == 7 && c->state < STBY))
+        return SD_NO_REPLY;
     switch (index) {
     case 0:
         sdcard_reset(c);
