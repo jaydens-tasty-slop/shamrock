@@ -41,7 +41,7 @@ async function shown({ player, build, open, extras }) {
     for (const f of extras.files) check(x.load_add(name(f.path), put(all.subarray(at, at += f.size)), f.size));
   }
   if (open) check(x.load_open(name(open.plugin), name(open.file ?? '')));
-  check(x.start(name(player), Math.floor(Date.now() / 1000)));
+  check(x.start(name(player), 1766430000));
   for (let ms = 1000; ms <= BOOT_MS; ms += 1000) if (!x.run(ms)) check(x.end_reason());
   const width = x.width(), height = x.height(), p = x.frame();
   if (!p) throw new Error('nothing was drawn');

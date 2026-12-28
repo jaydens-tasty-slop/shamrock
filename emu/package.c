@@ -157,6 +157,8 @@ static void entry(struct package_reader *r)
             r->flash_at = strtoul(name + 6, NULL, 0);
             if (r->flash_at + r->left > r->p.flash_size)
                 r->error = "This package's firmware doesn't fit this player's flash.";
+            else if (r->flash_at + r->left > r->p.flash_used)
+                r->p.flash_used = r->flash_at + r->left;
             r->into = TO_FLASH;
             r->has_flash = true;
         } else if (!strncmp(name, "card/", 5)) {

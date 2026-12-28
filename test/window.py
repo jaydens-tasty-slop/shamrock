@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 BUILD = HERE.parent / "build"
 ESC, DOWN, C = 41, 81, 6
 ROUND = {"yp4"}                  # corners
-TOUCH = {"yp3-t28m", "ts28"}
+TOUCH = {"yp3-t28m", "ts28", "d30"}
 BOOT_MS = 9000
 
 

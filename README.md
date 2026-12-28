@@ -72,6 +72,9 @@ equalizer and the bass boost cost more here than there, by up to 6 points. The Y
 host talk to the firmware's own functions: `test/shell.py` uses them in place of a
 USB serial port, to type into the shell that Rockbox's dev builds have.
 
+The player's clock starts at the same date and time in every run, so a script gives the same
+result on any day: `time=now` for this PC's, as in a window or with `usbip=`.
+
 With `usbip=PORT` the player's USB cable leads to this PC: `docs/usb.md`.
 
 `build/shamrock-window yp3 package=FILE window=0` runs a package in a window: the arrow keys,
@@ -108,6 +111,7 @@ player's `--flavour vanilla` too.
     node test/edges.mjs webkit PLAYER PACKAGE   # swipes from beside the screen (or chromium), ten of each
     node test/keys.mjs PACKAGE      # quick presses after a hiccup, on the YP3
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
+    node test/even.mjs ENGINE PLAYER PACKAGE   # how evenly a flicked list scrolls on the page
     node test/page.mjs              # the page alone, with a stand-in emulator
     node test/webkit.mjs PLAYER PACKAGE   # keeping builds, in Safari's engine (playwright)
     node test/live.mjs, test/update.mjs   # the published page: a new visitor's, and one kept from before an update

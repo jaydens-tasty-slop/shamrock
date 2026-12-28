@@ -35,6 +35,9 @@ const char *session_start(struct session *s, const char *player, struct package 
     else if (p->target[0] && strcmp(p->target, found->target))
         snprintf(error, sizeof error, "This package is for another player (%s).",
                  p->target);
+    else if (p->flash_used > found->flash_size)
+        snprintf(error, sizeof error, "This firmware doesn't fit this player's flash "
+                 "(%u of %u KiB).", (p->flash_used + 1023) / 1024, found->flash_size / 1024);
     else
         error[0] = 0;
     if (error[0]) {

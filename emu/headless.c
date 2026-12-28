@@ -29,12 +29,13 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
-        "                [card=CARD.img] [mib=1024] [time=EPOCH] [add=/CARD/PATH=FILE]...\n"
+        "                [card=CARD.img] [mib=1024] [time=EPOCH|now] [add=/CARD/PATH=FILE]...\n"
         "                [open=PLUGIN[:/CARD/PATH]] [gdb=PORT] [usbip=PORT] [usb=full]\n"
         "                [window=SCALE]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "nocard=1: none is in.\n"
-        "time: the player's clock at the start, seconds since 1970, local.\n"
+        "time: the player's clock at the start, seconds since 1970, local; now: this PC's,\n"
+        "  as with window= and usbip=. Without: always the same, 2025-12-22 19:00.\n"
         "open: the package's player starts with that plugin, for example apps/clock,\n"
         "  and it with that file; games/sgt_puzzles/: with that folder.\n"
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
@@ -458,6 +459,15 @@ static struct sdcard *read_card(const char *name)
     return c;
 }
 
+/* 2025-12-22 19:00, so that a script gives the same result on any day */
+#define FIXED_START 1766430000
+
+static int64_t local_now(void)
+{
+    time_t now = time(NULL);
+    return now + localtime(&now)->tm_gmtoff;
+}
+
 /* The value of the last argument KEY=VALUE, or NULL. */
 static const char *option(int argc, char **argv, const char *key)
 {
@@ -472,8 +482,6 @@ int main(int argc, char **argv)
 {
     struct package p = { 0 };
     static char line[1024];
-    time_t clock_now = time(NULL);
-    int64_t epoch = clock_now + localtime(&clock_now)->tm_gmtoff;
     const char *error = NULL, *package, *flash, *card, *value;
     unsigned mib = 1024;
     uint8_t *d;
@@ -496,8 +504,12 @@ int main(int argc, char **argv)
         usage();
     if ((value = option(argc, argv, "mib")))
         mib = atoi(value);
-    if ((value = option(argc, argv, "time")))
-        epoch = atoll(value);
+    /* a window and a PC at the cable go by real time */
+    bool live = (option(argc, argv, "window") && !option(argc, argv, "step")) ||
+                option(argc, argv, "usbip");
+    value = option(argc, argv, "time");
+    int64_t epoch = !value ? (live ? local_now() : FIXED_START) :
+                    !strcmp(value, "now") ? local_now() : atoll(value);
     if (package) {
         struct package_reader *r = package_begin(session_flash_size, (uint64_t)mib << 20);
         d = read_file(package, &n);
@@ -528,6 +540,7 @@ int main(int argc, char **argv)
         d = read_file(flash, &n);
         memset(p.flash, 0xff, p.flash_size);
         memcpy(p.flash, d, n < p.flash_size ? n : p.flash_size);
+        p.flash_used = n;
         free(d);
     }
     if (!error && card) {

@@ -34,14 +34,14 @@ static const struct { SDL_Scancode code; const char *key[2]; } keyboard[] = {
     { SDL_SCANCODE_UP, { "up" } }, { SDL_SCANCODE_DOWN, { "down" } },
     { SDL_SCANCODE_LEFT, { "left" } }, { SDL_SCANCODE_RIGHT, { "right" } },
     { SDL_SCANCODE_RETURN, { "select", "play" } }, { SDL_SCANCODE_SPACE, { "select", "play" } },
-    { SDL_SCANCODE_BACKSPACE, { "back" } }, { SDL_SCANCODE_M, { "menu" } },
+    { SDL_SCANCODE_BACKSPACE, { "back" } }, { SDL_SCANCODE_M, { "menu", "m" } },
     { SDL_SCANCODE_P, { "power" } }, { SDL_SCANCODE_END, { "power" } },
     { SDL_SCANCODE_EQUALS, { "volup" } }, { SDL_SCANCODE_KP_PLUS, { "volup" } },
     { SDL_SCANCODE_PAGEUP, { "volup" } }, { SDL_SCANCODE_MINUS, { "voldown" } },
     { SDL_SCANCODE_KP_MINUS, { "voldown" } }, { SDL_SCANCODE_PAGEDOWN, { "voldown" } },
 };
 static const struct { const char *player, *key[2]; } homes[] = {
-    { "yp3", { "up", "left" } }, { "yp3-t28m", { "power" } }, { "yp4", { "menu" } },
+    { "yp3", { "up", "left" } }, { "yp3-c", { "m" } }, { "yp4", { "menu" } },
     { "m7", { "menu" } }, { "ts17", { "power" } }, { "ts28", { "back" } },
 };
 
