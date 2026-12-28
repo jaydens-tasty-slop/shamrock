@@ -61,6 +61,7 @@ struct sl6801 {
     uint8_t pmu[256];
     uint32_t keys;
     uint32_t high[6];               /* output pins by bank */
+    bool panel_ready;               /* its reset pin has pulsed */
     struct musb *usb;
     struct i2c_device *i2c, *talking[2];    /* on its bus; answered the START */
     uint32_t sd_lba, sd_flags;      /* the data command under way */
@@ -330,6 +331,24 @@ static void lcd_swapped(struct panel *p, const uint8_t *from, uint32_t n)
     }
 }
 
+static bool pin_high(struct sl6801 *s, unsigned pin)
+{
+    return s->high[pin / 32] >> pin % 32 & 1;
+}
+
+/* An output of the firmware's, not a pad of the LCD bus */
+static bool pin_out(struct sl6801 *s, unsigned pin)
+{
+    return (R(s, 0x40081000u + 0x40 * (pin / 32) + (pin % 32 >> 3) * 4) >>
+            (pin & 7) * 4 & 15) == 1;
+}
+
+static bool panel_listens(struct sl6801 *s)
+{
+    unsigned select = s->board->panel_select;
+    return !select || (s->panel_ready && pin_out(s, select) && !pin_high(s, select));
+}
+
 static void lcd_start(struct sl6801 *s, uint32_t control)
 {
     struct panel *p = s->m.panel;
@@ -343,7 +362,8 @@ static void lcd_start(struct sl6801 *s, uint32_t control)
         panel_command(p, R(s, LCD(0x2c)) >> 8);
         panel_data(p, b, 4);
     } else if (!(control & 8)) {        /* the quad bus's header: 02 00 command 00 */
-        panel_command(p, R(s, LCD(0x24)) >> (s->board->lcd_quad ? 16 : 0));
+        if (panel_listens(s))
+            panel_command(p, R(s, LCD(0x24)) >> (s->board->lcd_quad ? 16 : 0));
     }
     if (control & 4 || !(control & 2)) {
         R(s, LCD_STATUS) |= LCD_DONE;
@@ -353,7 +373,8 @@ static void lcd_start(struct sl6801 *s, uint32_t control)
     if (ch < 0) {
         uint32_t v = R(s, LCD_FIFO);
         uint8_t b[4] = { v, v >> 8, v >> 16, v >> 24 };
-        panel_data(p, b, n < 4 ? n : 4);
+        if (panel_listens(s))
+            panel_data(p, b, n < 4 ? n : 4);
         R(s, LCD_STATUS) |= LCD_DONE;
         return;
     }
@@ -362,7 +383,7 @@ static void lcd_start(struct sl6801 *s, uint32_t control)
     const uint8_t *from = guest_ptr(&s->m, R(s, DMA(ch, 4)), n);
     if (from && s->board->sl6806)
         lcd_swapped(p, from, n);
-    else if (from)
+    else if (from && panel_listens(s))
         panel_data(p, from, n);
     R(s, LCD_STATUS) |= LCD_BUSY;
     schedule(s, EV_LCD, s->m.now + (uint64_t)n * s->board->lcd_byte_ns *
@@ -405,12 +426,8 @@ static bool lcd_write(struct sl6801 *s, uint32_t a, uint32_t v)
 #define SD_CMD_DONE (1u << 2)
 #define SD_DATA_DONE (1u << 3)
 #define SD_TIMEOUT  (1u << 8)
+#define SD_DATA_TIMEOUT (1u << 9)
 #define SD_AUTOSTOP (1u << 14)
-
-static bool pin_high(struct sl6801 *s, unsigned pin)
-{
-    return s->high[pin / 32] >> pin % 32 & 1;
-}
 
 static void sd_command(struct sl6801 *s, uint32_t v)
 {
@@ -450,6 +467,10 @@ static void sd_dma(struct sl6801 *s)
 
     if (!(s->sd_flags & (1u << 9)))
         return;
+    if (s->board->card_one_line && R(s, SD(0x18)) & 1) {    /* three lines stay silent */
+        R(s, SD(0x34)) |= SD_DATA_TIMEOUT;
+        return;
+    }
     while (left) {
         uint8_t *dp = guest_ptr(&s->m, desc, 16), *buf;
         uint32_t d[4];
@@ -671,8 +692,11 @@ static void pins_set(struct sl6801 *s, unsigned bank, uint32_t pins, bool high)
 {
     s->high[bank] = high ? s->high[bank] | pins : s->high[bank] & ~pins;
     unsigned reset = s->board->panel_reset ? s->board->panel_reset : s->chip->panel_reset;
-    if (reset / 32 == bank && !high && pins >> reset % 32 & 1)
+    if (reset / 32 == bank && !high && pins >> reset % 32 & 1 &&
+        (!s->board->panel_select || pin_out(s, reset))) {
         panel_reset(s->m.panel);
+        s->panel_ready = true;
+    }
     if (s->board->out)
         s->board->out(s, bank, pins, high);
 }
@@ -928,6 +952,7 @@ static void reset(struct machine *m)
     m->stop = RUNNING;
     m->brightness = 0;
     panel_reset(m->panel);
+    s->panel_ready = false;
 
     /* As the boot loader leaves it */
     R(s, PLL2) = 0xd0010801u;

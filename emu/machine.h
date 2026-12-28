@@ -119,6 +119,7 @@ void machine_log(struct machine *m, const char *fmt, ...)
  * keeps both. */
 struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *yp3c_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
+struct machine *yp3a2_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *yp3t28m_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *yp4_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);
 struct machine *m7_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card);

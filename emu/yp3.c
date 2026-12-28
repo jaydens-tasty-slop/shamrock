@@ -91,6 +91,35 @@ struct machine *yp3c_new(uint8_t *flash, uint32_t flash_size, struct sdcard *car
     return sl6801_machine(s);
 }
 
+/* The YP3-A2 (rockbox issue 65). From its stock firmware (F-0324 to F-0326):
+ * the panel's reset on GPIO1.4 and GPIO1.10 low, taken here as its chip
+ * select. The key levels are measured, but for Up + Left; the card on one line
+ * is the worse of two guesses. */
+static unsigned yp3a2_adc(struct sl6801 *s, unsigned channel)
+{
+    uint32_t k = *sl6801_keys(s);
+    if (channel != 1)
+        return 0xfff;
+    return k & RIGHT ? 0x053 : (k & (UP | LEFT)) == (UP | LEFT) ? 0x378 :
+           k & LEFT ? 0x3fa : k & UP ? 0xa17 : k & DOWN ? 0xbeb : 0xfff;
+}
+
+struct machine *yp3a2_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card)
+{
+    static struct sl6801_board yp3a2;
+    yp3a2 = yp3;
+    yp3a2.col_offset = yp3a2.row_offset = 0;
+    yp3a2.stock_firm_len = 0x1cb8c0;
+    yp3a2.panel_reset = 32 + 4;
+    yp3a2.panel_select = 32 + 10;
+    yp3a2.card_one_line = true;
+    yp3a2.adc = yp3a2_adc;
+    yp3a2.pad = clip_pad;
+    struct sl6801 *s = sl6801_new(&yp3a2, flash, flash_size, card);
+    sl6801_attach_i2c(s, rda5807_new(sl6801_machine(s)));
+    return sl6801_machine(s);
+}
+
 struct machine *yp3_new(uint8_t *flash, uint32_t flash_size, struct sdcard *card)
 {
     struct sl6801 *s = sl6801_new(&yp3, flash, flash_size, card);

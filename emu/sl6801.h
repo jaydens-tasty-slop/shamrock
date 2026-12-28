@@ -23,6 +23,10 @@ struct sl6801_board {
     uint32_t stock_firm_len;        /* what the partition table says; it names
                                        the board to Rockbox (the SL6801's) */
     uint32_t sp;                    /* the boot loader's stack (0: the chip's usual) */
+    unsigned panel_select;          /* a pin that must be held low for the panel to
+                                       listen, and only after its reset pin has
+                                       pulsed; 0: it always listens */
+    bool card_one_line;             /* DAT1 to DAT3 aren't wired */
     unsigned card_supply;           /* an output pin the SD card needs high, or 0 */
     /* ADC channel n, 12 bits */
     unsigned (*adc)(struct sl6801 *s, unsigned channel);
