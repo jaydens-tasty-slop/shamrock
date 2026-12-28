@@ -25,9 +25,13 @@ struct panel {
     unsigned nargs;
     unsigned x0, x1, y0, y1, x, y;
     int high;                       /* first byte of a pixel, or -1 */
+    const uint64_t *now;            /* the player's clock */
+    uint64_t first_change, last_change;     /* since `changed` was last cleared */
+    bool writing;                   /* the window isn't full yet */
+    bool scrolled;                  /* and the rows that come into view not written yet */
 };
 
-struct panel *panel_new(unsigned width, unsigned height, unsigned col_offset,
+struct panel *panel_new(const uint64_t *now, unsigned width, unsigned height, unsigned col_offset,
                         unsigned row_offset, bool normal_inverted);
 void panel_reset(struct panel *p);
 void panel_command(struct panel *p, uint8_t command);
@@ -36,6 +40,10 @@ void panel_data(struct panel *p, const uint8_t *bytes, unsigned n);
 uint64_t panel_te_at(const struct panel *p);
 /* The TE output: high while the panel is between two refreshes. */
 bool panel_in_blank(const struct panel *p, uint64_t now_ns);
+/* When to look for the next picture, one in each of the panel's refreshes and none
+ * half written; now or earlier: at once. TAKEN: when the last was; UINT64_MAX:
+ * nothing has changed since. */
+uint64_t panel_picture_at(const struct panel *p, uint64_t taken);
 /* What a person sees, RGB565, into out. */
 void panel_view(const struct panel *p, uint16_t *out);
 void panel_free(struct panel *p);

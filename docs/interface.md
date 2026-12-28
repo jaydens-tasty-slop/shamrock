@@ -31,7 +31,8 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
 Methods:
 
 - `frame()`: once per animation frame. `{ width, height, pixels, brightness, cornerRadius }`
-  or null if nothing changed since the last call. `pixels` is a Uint16Array of
+  or null if nothing changed since the last call. Whole pictures only, at most one
+  for each refresh of the player's panel; a slow page skips some. `pixels` is a Uint16Array of
   RGB565, valid until the next call; `brightness` 0..1, 0 is backlight off (a
   brightness change alone also returns a frame). `cornerRadius`: of the glass, in
   panel pixels, 0 for square corners. `pixels` has what the corners hide too.

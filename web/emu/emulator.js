@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The page's side of the emulator (docs/interface.md): everything happens in worker.js.
 
+const SLOW_MS = 25;             // apart: fewer than 50 refreshes a second
+const LONGEST_QUEUE = 60;       // refreshes
+
 export async function createEmulator({ player, file, extras, open, card, onAudio, onStatus, onExit }) {
   const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
-  let latest = null, totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100 };
+  let totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100 };
+  const pictures = [];          // not shown yet
+  let asked = 0, waited = 0;
   let started = false, ended = false, saves = [];
 
   const end = reason => {
@@ -29,7 +34,7 @@ export async function createEmulator({ player, file, extras, open, card, onAudio
           break;
         case 'tick':
           totals = m.stats;
-          if (m.frame) latest = m.frame;
+          if (m.frame) pictures.push(m.frame);
           if (m.audio) onAudio(m.audio, m.rate);
           break;
         case 'exit': end(m.reason); break;
@@ -43,10 +48,15 @@ export async function createEmulator({ player, file, extras, open, card, onAudio
   });
 
   return {
+    // Called at each refresh of this device's screen. Two pictures can come between
+    // two of them: the second waits, or the movement would jump. Not for long, and not
+    // where the screen is slower than the player's.
     frame() {
-      const f = latest;
-      latest = null;
-      return f;
+      const now = performance.now(), slow = now - asked > SLOW_MS;
+      asked = now;
+      waited = pictures.length > 1 ? waited + 1 : 0;
+      if (slow || waited > LONGEST_QUEUE || pictures.length > 2) pictures.splice(0, pictures.length - 1);
+      return pictures.shift() ?? null;
     },
     key(name, down, at = performance.now()) { worker.postMessage({ type: 'key', name, down, at }); },
     touch(id, x, y, down, at = performance.now()) { worker.postMessage({ type: 'touch', id, x, y, down, at }); },

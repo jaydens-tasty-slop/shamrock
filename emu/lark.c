@@ -910,7 +910,7 @@ struct lark *lark_new(const struct lark_board *board, uint8_t *flash,
     m->reset = reset;
     m->free = free_machine;
     m->key = key;
-    m->panel = panel_new(board->width, board->height, 0, 0, false);
+    m->panel = panel_new(&m->now, board->width, board->height, 0, 0, false);
     m->panel->te_scrolls = true;
     m->panel->te_period_ns = board->te_period_us * US;
     m->panel->te_high_ns = board->te_high_us * US;

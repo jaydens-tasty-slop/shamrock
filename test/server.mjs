@@ -4,12 +4,12 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const ROOT = path.resolve(import.meta.dirname, '..'), WEB = path.join(ROOT, 'web');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 // serve: files that stand in for the ones in web/, by path ('/builds.json').
 // asked: { path: what came after its last '?' }. held: a path that is answered (404) only after release(). down: no connection. cut: { path: bytes }, where the next answer for it breaks off.
-export async function startServer() {
+export async function startServer(WEB = path.join(ROOT, 'web')) {
   const server = { serve: {}, down: false, cut: {}, requests: [], asked: {}, ranges: [], sent: 0, pageLoads: 0 };
   const http = createServer(async (q, r) => {
     if (server.down) { q.socket.destroy(); return; }

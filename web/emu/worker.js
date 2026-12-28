@@ -5,11 +5,10 @@ const CARD_MIB = 1024;
 const STEP_MS = 4;          // guest time between looks at the clock
 const BUSY_MS = 12;         // work this long, then let messages in
 const LATE_MS = 60;         // further behind than this is given up
-const FRAME_MS = 15;
 
 let x, running = false, over = false;
 let origin = 0;             // performance.now() at guest time 0
-let shown = 0, underruns = 0;
+let underruns = 0;
 let percent = 100, busy = 0, looked = 0;
 let timer = 0, queued = false;
 
@@ -86,20 +85,17 @@ function again(ms) {
   else { queued = true; wake.port2.postMessage(0); }
 }
 
-function report(now) {
+function report() {
   const m = { type: 'tick', stats: { instructions: x.instructions(), guestMs: x.guest_ms(),
                                      idleMs: x.idle_ms(), underruns, percent } };
   const move = [];
-  if (now - shown >= FRAME_MS || over) {
-    const p = x.frame();
-    if (p) {
-      const width = x.width(), height = x.height();
-      const pixels = new Uint16Array(x.memory.buffer, p, width * height).slice();
-      m.frame = { width, height, pixels, brightness: x.brightness() / 100,
-                  cornerRadius: x.corner_radius() };
-      move.push(pixels.buffer);
-    }
-    shown = now;
+  const p = x.frame();
+  if (p) {
+    const width = x.width(), height = x.height();
+    const pixels = new Uint16Array(x.memory.buffer, p, width * height).slice();
+    m.frame = { width, height, pixels, brightness: x.brightness() / 100,
+                cornerRadius: x.corner_radius() };
+    move.push(pixels.buffer);
   }
   const rate = x.audio_rate_hz(), frames = x.audio_take();
   if (frames) {
@@ -153,12 +149,13 @@ function turn() {
   if (!running) return;
   const began = performance.now();
   let now = began;
-  while (now - began < BUSY_MS && x.guest_ms() < now - origin) {
+  // a picture goes to the page at once
+  while (now - began < BUSY_MS && x.guest_ms() < now - origin && !x.frame_ready()) {
     applyInputs();
     if (!x.run(Math.min(x.guest_ms() + STEP_MS, now - origin, inputs[0]?.due ?? Infinity))) {
       running = false;
       over = true;
-      report(now);
+      report();
       postMessage({ type: 'exit', reason: text(x.end_reason()) });
       return;
     }
@@ -168,7 +165,7 @@ function turn() {
     origin = now - x.guest_ms();
     underruns++;
   }
-  report(now);
+  report();
   busy += performance.now() - began;
   pace(performance.now());
   // behind: go on at once (a message, not a timer, so nothing is added)

@@ -11,7 +11,9 @@
 
 static struct package_reader *reader;
 static struct session s;
-static uint16_t *view;
+static uint16_t *view;              /* the last picture, taken at guest time `taken` */
+static uint64_t taken;
+static bool picture;                /* the page hasn't had it */
 static unsigned seen_brightness = ~0u;
 static int16_t audio[AUDIO_FRAMES * 2];
 static unsigned audio_n, audio_rate;
@@ -64,8 +66,39 @@ const char *EXPORT(start)(const char *player, double wall_epoch)
     return NULL;
 }
 
+static uint64_t next_picture(void)
+{
+    uint64_t at = panel_picture_at(s.m->panel, taken), refresh = taken + s.m->panel->te_period_ns;
+    return s.m->brightness != seen_brightness && refresh < at ? refresh : at;
+}
+
+static void take_picture(void)
+{
+    panel_view(s.m->panel, view);
+    s.m->panel->changed = false;
+    seen_brightness = s.m->brightness;
+    taken = s.m->now;
+    picture = true;
+}
+
+#define LOOK_NS 1000000u        /* a picture can be whole for no longer than this */
+
 /* Up to guest time `ms`: 1 while the player is on. */
-int EXPORT(run)(double ms) { return session_run(&s, (uint64_t)(ms * 1e6)); }
+int EXPORT(run)(double ms)
+{
+    const uint64_t until = (uint64_t)(ms * 1e6);
+    while (s.m->now < until) {
+        uint64_t to = s.m->now + LOOK_NS, at = next_picture();
+        if (at > s.m->now && at < to)
+            to = at;
+        bool on = session_run(&s, to < until ? to : until);
+        if (!on || next_picture() <= s.m->now)
+            take_picture();
+        if (!on)
+            return 0;
+    }
+    return 1;
+}
 /* A slower CPU for a slow host, 10 to 100 %: the player's clocks, sound and
  * screen keep their pace. */
 void EXPORT(cpu_percent)(unsigned percent)
@@ -75,16 +108,15 @@ void EXPORT(cpu_percent)(unsigned percent)
 }
 const char *EXPORT(end_reason)(void) { return session_end_reason(&s); }
 
-/* The picture, or NULL when it is the one from the last call. */
+/* The last whole picture, or NULL when the last call gave it. */
 const uint16_t *EXPORT(frame)(void)
 {
-    if (!s.m->panel->changed && s.m->brightness == seen_brightness)
+    if (!picture)
         return NULL;
-    s.m->panel->changed = false;
-    seen_brightness = s.m->brightness;
-    panel_view(s.m->panel, view);
+    picture = false;
     return view;
 }
+int EXPORT(frame_ready)(void) { return picture; }
 unsigned EXPORT(width)(void) { return s.m->panel->width; }
 unsigned EXPORT(height)(void) { return s.m->panel->height; }
 /* Of the glass, whose round corners hide some of the picture; 0: they are square. */

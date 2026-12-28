@@ -973,7 +973,7 @@ struct sl6801 *sl6801_new(const struct sl6801_board *board, uint8_t *flash,
     m->reset = reset;
     m->free = free_machine;
     m->key = key;
-    m->panel = panel_new(board->width, board->height, board->col_offset,
+    m->panel = panel_new(&m->now, board->width, board->height, board->col_offset,
                          board->row_offset, board->normal_inverted);
     m->panel->corner_radius = board->corner_radius;
     m->card = card;
