@@ -13,6 +13,7 @@
 #include "air.h"
 #include "btc.h"
 #include "gdb.h"
+#include "headset.h"
 #include "panel.h"
 #include "session.h"
 #include "usbip.h"
@@ -31,6 +32,8 @@ static struct player {
 static unsigned players;
 static struct session *s = &player[0].s;
 static struct air *air;
+static struct headset *headset;
+static FILE *headset_file;              /* the frames it got */
 static uint64_t together;               /* the time they have all reached */
 /* These are the first one's, and only without a second. */
 static struct gdb *gdb;
@@ -88,6 +91,9 @@ static void usage(void)
         "  player N          the one that the commands after it are for; run is for all\n"
         "  bluetooth         what its controller does\n"
         "  air [delay MS | loss PERCENT | distance METRES]   what is between them\n"
+        "  headset on | off     a Bluetooth headset beside the player; headset: what it got\n"
+        "  headset record FILE | -    the SBC frames that come from now on\n"
+        "  headset press BUTTON       play pause stop next previous volup voldown\n"
         "  regs, stats, quit\n", AIR_MEMBERS);
     exit(2);
 }
@@ -306,6 +312,8 @@ static void run_all(uint64_t until)
         for (unsigned i = 0; i < players; i++)
             if (!player[i].s.m->stop)
                 session_run(&player[i].s, together);
+        if (headset)
+            headset_run(headset, together);
     }
 }
 
@@ -320,12 +328,16 @@ static void run(uint64_t until, bool for_usb)
         uint64_t slice = window ? s->m->now + 5000000 : until;
         if (usbip && slice > s->m->now + USB_SLICE)
             slice = s->m->now + USB_SLICE;
+        if (headset && slice > s->m->now + AIR_SLICE)
+            slice = s->m->now + AIR_SLICE;
         if (slice > until)
             slice = until;
         if (gdb)
             gdb_run(gdb, slice);
         else
             session_run(s, slice);
+        if (headset)
+            headset_run(headset, s->m->now);
         if (usbip)
             usbip_turn(usbip);
         if (window)
@@ -341,6 +353,48 @@ static const char *open_gdb(const char *port, const char *threads)
     if (gdb && window)
         gdb_meanwhile(gdb, turn);
     return gdb ? NULL : "can't listen on that port";
+}
+
+static void headset_frame(void *ctx, const uint8_t *sbc, unsigned n)
+{
+    (void)ctx;
+    if (headset_file)
+        fwrite(sbc, 1, n, headset_file);
+}
+
+static const char *headset_command(char **word, int n)
+{
+    if (n == 2 && !strcmp(word[1], "on") && !headset) {
+        headset = headset_new(air, players > 1 ? together : s->m->now, headset_frame, NULL);
+        if (!headset)
+            return "the air is full";
+    } else if (n == 2 && !strcmp(word[1], "off")) {
+        headset_free(headset);
+        headset = NULL;
+    } else if (n == 3 && !strcmp(word[1], "record")) {
+        const char *e = headset_file ? closed(headset_file) : NULL;
+        headset_file = NULL;
+        if (e)
+            return e;
+        if (strcmp(word[2], "-") && !(headset_file = fopen(word[2], "wb")))
+            return CANT_WRITE;
+    } else if (n == 3 && !strcmp(word[1], "press")) {
+        if (!headset || !headset_press(headset, word[2]))
+            return "no such button, or no player that listens";
+    } else if (n != 1) {
+        return NO_COMMAND;
+    }
+    if (!headset) {
+        puts("ok off");
+        return NULL;
+    }
+    struct headset_state h = headset_state(headset);
+    printf("ok %s remote=%d packets=%u frames=%u seconds=%.2f rate=%u bitpool=%u missing=%u bad=%u "
+           "gaps=%u gap_ms=%.0f longest_ms=%.0f least_ms=%.0f\n",
+           h.streaming ? "streaming" : h.open ? "open" : h.linked ? "linked" : "waiting", h.remote,
+           h.packets, h.frames, h.seconds, h.rate, h.bitpool, h.missing, h.bad, h.gaps, h.gap_ms,
+           h.longest_ms, h.least_ms);
+    return NULL;
 }
 
 static const char *command(char *line)
@@ -475,6 +529,10 @@ static const char *command(char *line)
         printf("ok %s%s%s links=%u%s sent=%u received=%u repeated=%u\n", b.on ? "on" : "off",
                b.discoverable ? " discoverable" : "", b.connectable ? " connectable" : "",
                b.links, b.encrypted ? " encrypted" : "", b.sent, b.received, b.repeated);
+    } else if (!strcmp(word[0], "headset")) {
+        const char *e = headset_command(word, n);
+        if (e)
+            return e;
     } else if (!strcmp(word[0], "regs")) {
         uint32_t r[17];
         cpu_registers(s->cpu, r);
@@ -720,6 +778,9 @@ int main(int argc, char **argv)
         window_close(window);
     for (unsigned i = 0; i < players; i++)
         session_free(&player[i].s);
+    headset_free(headset);
+    if (headset_file)
+        fclose(headset_file);
     air_free(air);
     return 0;
 }
