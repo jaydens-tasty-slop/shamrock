@@ -84,7 +84,8 @@ all: one that fails stops a push, and is a warning when the workflow is started 
 ## Build list
 
 `web/builds.json`, written by `tools/builds.py`: `{ builds: [{ id, title, date,
-kind, source, files }] }`; a dev build has `branch` and `commit` too. `files` has
+kind, source, note, files }] }`; a dev build has `branch` and `commit` too. `note`, if there is
+one, is what is new in a few words (`--note`, up to 80 characters); without it the list shows nothing there. `files` has
 one entry per player, `{ url, size, full: { url, size } }`: the page starts with
 the small package at `url` (`tools/slim.py`) and offers `full`. Both have a `sha256`: a
 download counts only if it matches. `extras`, beside `builds`: test music and books in one
@@ -95,7 +96,12 @@ prerelease of this repository with the archive of its exact source. The newest
 two stay, and an older one with a player's last package (`tools/dev_releases.sh`);
 the site takes those (`tools/fetch-dev.sh`). A touch player's vanilla flavour (`--flavour vanilla`:
 Rockbox's own touch and themes) is in the list as a player of its own, `ts28-vanilla` or
-`yp3-t28m-vanilla`, so that the two don't share a card.
+`yp3-t28m-vanilla`, so that the two don't share a card; the page shows it as a build of the TS28 or
+the YP3-T28M (`flavor` in `web/players.js`).
+
+The page works two things out from the list: a player none of whose builds is a release is "in
+development", and a player is offered once there is a build for it. A tap on a player goes on with the
+build it was left with, else its newest release, else its newest dev build.
 
 ## Without a connection
 

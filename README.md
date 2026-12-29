@@ -4,8 +4,8 @@ An emulator for cheap MP3 players that boots real, unmodified Rockbox firmware
 images in the browser. You see the player's screen, press its keys and hear its
 sound. A headless program does the same for tests.
 
-The YP3 runs, and from dev builds the TS17, the YP4, the M7, the YP3-T28M and the
-TS28 (Rockbox for the YP4, the M7 and the D30 is in development, not released): the last two's menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
+The YP3 and the TS17 run from releases and dev builds, the YP4, the M7, the D30, the YP3-T28M and
+the TS28 from dev builds (Rockbox for those is in development, not released): the last two's menus answer taps, drags and swipes from the edges, and their keys. Vorbis, AAC and
 Opus stutter in the YP3-T28M's first dev build, as they did on the player; that is
 fixed in Rockbox since. Rockbox has no key yet that switches the YP4 or the M7 off; the
 idle timer does.
@@ -40,12 +40,18 @@ data from flash takes 4% longer than on an M7; the card is timed as the YP3's.
 Of a real D30 only the lowest brightness has been tried, and its touch chip hasn't answered lately:
 both work here.
 
-The page works without a connection: it starts from the browser's own copy, and *Without a
-connection* in its list keeps builds, one or every player's newest, until you delete them. On an
-iPhone add it to the Home Screen first (Share, Add to Home Screen) and keep them there; what
-Safari keeps isn't shared with it. The same place adds test music and books to the players' cards.
+The page is the player: its screen, and the keys it has. The header names the player and the
+build; a tap on one opens a list to pick another. Pause is beside them, everything else under
+*More*. Two keys at once are two fingers on the ring, or one thumb at its rim between two
+directions: *More* says what they do on that player (Up + Left is Home on the YP3), and on a
+computer the keyboard's keys are beside the player.
 
-*Real size*, in the same list, draws the screen as large as it is on the player, to see what is
+The page works without a connection: it starts from the browser's own copy. *Keep* beside a build
+keeps that one until you delete it, *Keep all* under *More* every player's newest. On an
+iPhone add it to the Home Screen first (Share, Add to Home Screen) and keep them there; what
+Safari keeps isn't shared with it. *More* also adds test music and books to the players' cards.
+
+*Real size*, there too, draws the screen as large as it is on the player, to see what is
 too small for a finger. The page knows the iPhones; on anything else a bank card tells it the
 display's size. The diagonals are in `web/players.js`, some of them guesses.
 
@@ -58,7 +64,7 @@ own open drivers use.
     make                    # build/shamrock, the headless program
     make window             # build/shamrock-window: the same, in a window (SDL2)
     make wasm               # web/emu/shamrock.wasm; uses podman and Emscripten
-    tools/fetch-release.sh d6e563558b-261222 yp3
+    tools/fetch-release.sh 8e6f7061fd-261228 yp3 ts17
     python3 -m http.server -d web
 
 `build/shamrock` without arguments prints its commands. `cpu PERCENT` slows the CPU
@@ -84,7 +90,7 @@ finger. C shows what the YP4's round corners hide, and covers it again.
 Both are GDB servers too, for the core, plugins and codecs: `docs/debugging.md`.
 
 `tools/dev_build.py` builds a Rockbox commit for the page's list of dev builds, a touch
-player's `--flavour vanilla` too.
+player's `--flavour vanilla` too; `--note` says what is new in it.
 
 ## Tests
 
@@ -109,6 +115,7 @@ player's `--flavour vanilla` too.
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/edges.mjs webkit PLAYER PACKAGE   # swipes from beside the screen (or chromium), ten of each
+    node test/chords.mjs PACKAGE    # two fingers and long presses on the YP3's ring
     node test/keys.mjs PACKAGE      # quick presses after a hiccup, on the YP3
     node test/slow.mjs PLAYER PACKAGE     # the page on a host too slow for the player
     node test/even.mjs ENGINE PLAYER PACKAGE   # how evenly a flicked list scrolls on the page
@@ -128,7 +135,8 @@ player's `--flavour vanilla` too.
   `yp3.c`, `yp3t28m.c`, `yp4.c`, `m7.c`, `d30.c`: their boards. `lark.c`: the
   chip of the TS17 and the TS28. `tengsen.c`: their boards. `larkusb.c`: their USB controller. `musb.c`: the USB controller of the
   first five; `usbhost.c`, `usbip.c`: the PC at the other end of its cable. `machine.h` is what lies between them.
-- `web/`: the page. `docs/interface.md`: what it and the emulator say to each other.
+- `web/`: the page. `app.js` runs it, `picker.js` has the lists of players and builds, `keep.js`
+  what is kept, `players.js` the players: screens, keys, help. `drawing.js` draws them. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.
 
 Licence: GPL-2.0-or-later, like Rockbox (`LICENSE`). Shamrock is a derived work: it learned from QEMU,
