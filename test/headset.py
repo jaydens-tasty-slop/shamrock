@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from players import Players  # noqa: E402
+from players import Players
 
 SONG_S = 20
 SONGS = ((400, 700, "#b03030"), (500, 900, "#3060b0"), (600, 1100, "#309050"))

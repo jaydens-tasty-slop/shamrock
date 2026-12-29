@@ -23,7 +23,7 @@ import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from players import Players  # noqa: E402
+from players import Players
 
 BOOT_MS = 7000
 
@@ -103,9 +103,9 @@ def games(args: argparse.Namespace) -> bool:
                                          sleep=lambda s, p=players: p.run(s * 1000))
 
         class Emulated(two.RealPlayer):
-            def __init__(self, player) -> None:  # noqa: ANN001
+            def __init__(self, player) -> None:
                 two.Player.__init__(self, str(player.number), player.name == "ts28", args.out)
-                self.player, self.next, self.shots = player, 1, 0
+                self.player, self.next, self.shots, self.game = player, 1, 0, ""
 
             def keys(self, script: str) -> None:
                 """Its caller has keys. On a touch panel: the name that was found,
@@ -120,7 +120,7 @@ def games(args: argparse.Namespace) -> bool:
                 reply = self.player.shell(line, timeout)
                 if line.startswith("keys"):
                     self.shots += 1
-                    players.pictures(args.out / f"{game}-{self.label}-{self.shots:02}.png")
+                    self.player.all.pictures(args.out / f"{self.game}-{self.label}-{self.shots:02}.png")
                 return reply
 
         two_ = [Emulated(p) for p in players.player]
@@ -128,6 +128,7 @@ def games(args: argparse.Namespace) -> bool:
         began = this_pc.time()
         try:
             for p in two_:
+                p.game = game
                 p.begin(game)
             told = two.GAMES[game](*two_)
             players.pictures(args.out / f"{game}-end.png")
