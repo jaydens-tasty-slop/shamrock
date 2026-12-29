@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+PROGRAM = os.environ.get("SHAMROCK", ROOT / "build/shamrock")
 PREFIX = os.environ.get("PREFIX", "arm-none-eabi-")
 # The Lark players' dev block: what a dev build is told at its start, and its log
 BLOCK, LOG, LOG_BYTES = 0x01143000, 0x01143200, 0x1000 - 0x200 - 0x10 - 20
@@ -51,8 +52,9 @@ def package_of(build: Path, player: str, out: Path) -> Path:
 
 
 class Player:
-    def __init__(self, all_: "Players", number: int, elf: Path | None) -> None:
-        self.all, self.number, self.seen = all_, number, 0
+    def __init__(self, all_: "Players", number: int, name: str,
+                 elf: Path | None) -> None:
+        self.all, self.number, self.name, self.seen = all_, number, name, 0
         self.symbols: dict[str, int] = {}
         if elf:
             nm = subprocess.run([f"{PREFIX}nm", elf], check=True, capture_output=True, text=True)
@@ -78,14 +80,21 @@ class Player:
                          ("usb_serial_send_space", "=4096")):
             self(f"trap {self.symbols[name] & ~1:#x} {to}")
 
-    def shell(self, line: str, ms: int = 0) -> None:
-        f = self.file("line")
+    def shell(self, line: str, seconds: float = 30) -> str:
+        """What the dev shell answers; time passes meanwhile"""
+        f, serial = self.file("line"), self.file("serial")
         f.write_bytes(line.encode() + b"\n")
+        old = serial.stat().st_size
         self(f"poke {self.symbols['sh_rx']:#x} {f}")
         self(f"call {self.symbols['dev_serial_rx'] | 1:#x} {self.symbols['sh_rx']:#x} "
              f"{len(line) + 1}")
-        if ms:
-            self.all.run(ms)
+        for _ in range(int(seconds * 100)):
+            self.all.run(10)
+            reply = serial.read_bytes()[old:].decode(errors="replace")
+            last = reply.rstrip("\r\n").rpartition("\n")[2]
+            if reply.endswith("\n") and (last == "ok" or last.startswith("err")):
+                return reply
+        raise RuntimeError(f"player {self.number}: no answer to `{line}`")
 
     def log(self) -> list[str]:
         """The dev log's lines since the last call"""
@@ -133,9 +142,10 @@ class Players:
             if source.is_dir():
                 elf, source = source / "rockbox.elf", package_of(source, name, source / "shamrock.tar")
             args += (["and"] if i else []) + [name, f"package={source}", *more]
-            self.player.append(Player(self, i + 1, elf))
+            self.player.append(Player(self, i + 1, name, elf))
+        self.passed = 0.0           # seconds, by the players' clocks
         self.errors = errors.open("w") if errors else None
-        self.proc = subprocess.Popen([ROOT / "build/shamrock", *args], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([PROGRAM, *args], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=self.errors, text=True)
         self._answer("start")
 
@@ -152,6 +162,7 @@ class Players:
         return self._answer(line)
 
     def run(self, ms: float) -> str:
+        self.passed += ms / 1000
         return self.command(f"run {ms}")
 
     def pictures(self, out: Path) -> None:

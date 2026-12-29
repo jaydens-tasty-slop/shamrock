@@ -7,7 +7,7 @@
 struct air *air_new(void)
 {
     struct air *a = calloc(1, sizeof *a);
-    a->delay_us = 5000;
+    a->delay_us = 3000;
     a->distance = 1;
     return a;
 }
