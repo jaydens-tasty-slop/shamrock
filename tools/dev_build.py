@@ -4,7 +4,7 @@
 
     tools/dev_build.py --rockbox REPO --branch BRANCH [--commit COMMIT]
         --player yp3|yp3t28m|yp4|m7|d30|ts17|ts28 --cc PREFIX [--flavour vanilla]
-        [--card DIR] [--jobs N]
+        [--card DIR] [--note TEXT] [--jobs N]
 
 Makes build/dev/VERSION/: the package Shamrock opens and the archive of the
 source it was built from. The build runs in what that archive unpacks to, so
@@ -12,7 +12,8 @@ nothing uncommitted can get in, and the archive is the exact source. DIR's
 files go on the card too (a theme that isn't in the source tree). PREFIX is
 the cross compiler's, .../bin/arm-none-eabi-. The vanilla flavour of a touch
 player, as a release's, has Rockbox's own touch, keys and themes, without our
-additions; its name is ts28-vanilla.
+additions; its name is ts28-vanilla. TEXT is what is new, in a few words, for the page's
+list: "Covers in every theme".
 
 These builds are for the emulator only: the package has none of what a
 flasher checks, and its name isn't a release's. tools/publish_dev.sh puts them
@@ -49,6 +50,9 @@ TITLES = {"yp3": "YP3", "yp3t28m": "YP3-T28M", "yp4": "YP4", "m7": "M7", "d30": 
 SWITCHES = {"yp3": "YP3", "yp3t28m": "YP3", "yp4": "YP3", "m7": "YP3", "d30": "YP3",
             "ts17": "TS17", "ts28": "TS28"}     # of their config
 FLAVOURED = ("ts28", "yp3t28m")     # touch players: enhanced, or vanilla (tools/yp3/release.sh)
+
+
+NOTE_MAX = 80        # two lines of the list on a phone
 
 
 def git(repo: Path, *args: str) -> str:
@@ -221,8 +225,11 @@ def main() -> None:
     p.add_argument("--cc", required=True)
     p.add_argument("--flavour", choices=("enhanced", "vanilla"), default="enhanced")
     p.add_argument("--card", type=Path)
+    p.add_argument("--note", default="", help="what is new, for the page's list")
     p.add_argument("--jobs", type=int, default=4)
     args = p.parse_args()
+    if len(args.note) > NOTE_MAX or not args.note.isprintable():
+        p.error(f"--note is one line, up to {NOTE_MAX} characters")
     vanilla = args.flavour == "vanilla"
     if vanilla and args.player not in FLAVOURED:
         p.error(f"only {' and '.join(FLAVOURED)} have a vanilla flavour")
@@ -273,7 +280,8 @@ def main() -> None:
     manifest = (f"target={args.player}\nversion={version}\n"
                 f"title=Rockbox dev build for the {TITLES[args.player]}{', vanilla touch' * vanilla}: "
                 "emulator only, don't flash\n"
-                f"branch={args.branch}\ncommit={commit}\n" + "flavour=vanilla\n" * vanilla)
+                f"branch={args.branch}\ncommit={commit}\n" + "flavour=vanilla\n" * vanilla
+                + (f"note={args.note}\n" if args.note else ""))
     write_package(package, manifest, *build.flash(elf, codecs), card, epoch)
     check_private(package)
     rocks = sum(1 for _ in (card / ".rockbox/rocks").rglob("*.rock"))

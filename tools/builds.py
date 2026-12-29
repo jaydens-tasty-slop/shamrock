@@ -3,13 +3,14 @@
 """The builds the web page offers: web/builds.json and the packages under
 web/builds/ (docs/interface.md).
 
-    tools/builds.py add PACKAGE.tar.xz... [--dev --source URL] [--title T]
+    tools/builds.py add PACKAGE.tar.xz... [--dev --source URL] [--title T] [--note TEXT]
     tools/builds.py extras FOLDER      test music and books for every player's card
     tools/builds.py list
 
 Packages of one version (their MANIFEST's) are one build. A dev build
 (tools/dev_build.py) needs the address of its exact source; its branch and
-commit are in its MANIFEST. The page starts with a small copy of each package (tools/slim.py) and
+commit are in its MANIFEST, and its note if it has one: what is new, in a few words.
+A note given here goes before that. The page starts with a small copy of each package (tools/slim.py) and
 offers the full one. The newest DEV_KEEP dev builds stay, and
 an older one with a player's last package."""
 
@@ -99,6 +100,8 @@ def add(args: argparse.Namespace) -> None:
                 build |= {"branch": m["branch"], "commit": m["commit"]}
             builds.append(build)
         quick = folder / package.name.replace(".tar.xz", "-quick.tar.xz")
+        if note := args.note or build.get("note") or m.get("note"):
+            build["note"] = note
         slim(package, quick, all_fonts=args.dev)
         build["files"][player(m)] = entry(quick) | {"full": entry(folder / package.name)}
         print(f"{kind} {version}: {player(m)}")
@@ -140,6 +143,7 @@ def main() -> None:
     a.add_argument("--dev", action="store_true")
     a.add_argument("--source")
     a.add_argument("--title")
+    a.add_argument("--note")
     a.set_defaults(run=add)
     e = sub.add_parser("extras")
     e.add_argument("folder", type=Path)

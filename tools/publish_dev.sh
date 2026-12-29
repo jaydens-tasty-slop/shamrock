@@ -26,10 +26,12 @@ package=$1
 [ "$(xz -dc "$source" | git get-tar-commit-id)" = "$(of commit)" ] ||
     { echo "$source isn't of $(of commit)" >&2; exit 1; }
 
+note=$(of note)
 $do gh release create "dev-$version" "$@" "$source" --repo "$repo" --prerelease \
     --title "Emulator only, don't flash: $version" \
     --notes "Rockbox dev build for https://jaydens-tasty-slop.github.io/shamrock/, not for a player: don't flash it.
-Branch $(of branch), commit $(of commit). $(basename "$source") is its exact source."
+Branch $(of branch), commit $(of commit). $(basename "$source") is its exact source.${note:+
+New: $note}"
 tools/dev_releases.sh old |
 while read -r tag; do
     $do gh release delete "$tag" --repo "$repo" --cleanup-tag --yes
