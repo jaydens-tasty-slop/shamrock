@@ -42,7 +42,7 @@ try {
     const at = base === root ? 'root' : 'folder';
     server.requests.length = 0;
     const r = await page.goto(`${base}demo/${here}`);
-    await page.waitForFunction(() => document.getElementById('start-title').textContent === 'Tap to start', null, { timeout: 20000 });
+    await page.waitForFunction(() => document.getElementById('start-title').textContent === 'Tap to start' && !document.body.classList.contains('loading'), null, { timeout: 20000 });
     check(`${at}: the demo's page`, r.status() === 200 && (await page.title()).startsWith(demos[here].title), await page.title());
     check(`${at}: the player, the demo's line and its links`, await showing(page) === 'player,demo', await showing(page));
     check(`${at}: it takes nothing before the tap`, !server.requests.some(p => p.endsWith('.xz')), server.requests);
@@ -50,6 +50,7 @@ try {
     check(`${at}: the way to the full emulator`, link.startsWith(`${base}?build=${demos[here].build}&player=`), link);
     const fits = await page.evaluate(() => { const b = document.getElementById('demo').getBoundingClientRect(), c = document.getElementById('controls').getBoundingClientRect(); return b.bottom <= innerHeight && c.bottom <= b.top + 1; });
     check(`${at}: it fits a phone`, fits);
+    check(`${at}: the line says how to leave`, (await page.innerText('#demo')).includes('To leave, hold the middle.'), await page.innerText('#demo'));
     await page.tap('#start');
     await started(page);
     await page.waitForTimeout(12000);
@@ -73,7 +74,7 @@ try {
 
   await page.goto(`${root}demo/${here}?embed`);
   await page.setViewportSize({ width: 340, height: 600 });
-  await page.waitForFunction(() => document.getElementById('start-title').textContent === 'Tap to start', null, { timeout: 20000 });
+  await page.waitForFunction(() => document.getElementById('start-title').textContent === 'Tap to start' && !document.body.classList.contains('loading'), null, { timeout: 20000 });
   check('?embed: only the player', await showing(page) === 'player', await showing(page));
   await page.goto(root + '?build=none');
   const after = await keeps(page);
