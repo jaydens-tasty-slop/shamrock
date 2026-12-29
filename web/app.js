@@ -1,5 +1,5 @@
 import { PLAYERS, deviceOf, flavorsOf } from './players.js';
-import { goOffline, outdated } from './offline.js';
+import { goOffline, outdated, reload } from './offline.js';
 import { take, shelf } from './shelf.js';
 import { asBuild, extrasOn, setUpKeeping, showKeeping, withKept } from './keep.js';
 import { openBuilds, openPlayers, setUpPicker, shortName } from './picker.js';
@@ -458,7 +458,7 @@ async function start() {
   unlockAudio();
   if (paused) { setPaused(false); return; }
   if (emu) return;
-  if (outdated()) { sessionStorage.setItem(UPDATED, '1'); location.reload(); return; }
+  if (outdated()) { sessionStorage.setItem(UPDATED, '1'); reload(); return; }
   const job = current;                  // another build may be picked meanwhile
   let again = '';
   starting = true;

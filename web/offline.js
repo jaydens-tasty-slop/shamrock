@@ -12,6 +12,13 @@ const settled = (worker, wait) => new Promise(done => {
   if (wait) setTimeout(done, wait, false);
 });
 
+// Safari's engine drops a reload now and then when it is busy, and the page
+// would stay empty: ask until it goes. The files come from sw.js, so soon.
+export function reload() {
+  location.reload();
+  setInterval(() => location.reload(), 5000);
+}
+
 // Whether a new version took over after this page had loaded: what it loads
 // from now on belongs to that one, so load the page again first.
 let late = false;
@@ -42,7 +49,7 @@ export async function goOffline() {
       await settled(reg.installing || reg.waiting || reg.active);
     }
     sessionStorage.setItem(KEY, '1');
-    location.reload();
+    reload();
     return new Promise(() => {});
   } catch (e) {
     console.warn('No service worker:', e);
