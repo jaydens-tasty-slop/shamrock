@@ -434,9 +434,9 @@ async function takeSeat(first) {
 }
 // The emulator's own headset: a switched-on one that the player can search for
 const showHeadset = () => {
-  $('headset-does').textContent = !$('headset').checked ? "You hear what arrives there"
-    : ["It is switched on with the player", 'Switch Bluetooth on in the player and search for "Shamrock Headset"',
-      'Connected', "Playing: you hear what arrives there"][emu?.stats().headset ?? 0];
+  $('headset-does').textContent = !$('headset').checked ? 'You hear what arrives there'
+    : ['It is switched on with the player', 'Switch Bluetooth on in the player and search for "Shamrock Headset"',
+      'Connected', 'Playing: you hear what arrives there'][emu ? emu.stats().headset || 1 : 0];
 };
 $('headset').addEventListener('change', () => { emu?.headset($('headset').checked); showHeadset(); });
 setInterval(() => { if ($('more-sheet').open) showHeadset(); }, 500);

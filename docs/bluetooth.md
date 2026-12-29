@@ -33,7 +33,8 @@ The same commands do the same in every run, to the last byte.
   link`, in builds with `HAVE_BT_LINK`), twice, and out of range. With `--rockbox SOURCE
   --games pong chat chess`, Rockbox's own test plays those.
 - `test/headset.py BUILD`: pairs, plays three songs with covers, and listens.
-- `node test/two.mjs PACKAGE`: Pong between two players on the page.
+- `node test/two.mjs PACKAGE`: Pong between two players on the page; `node test/headset.mjs
+  PACKAGE`: from the menus to music in the headset there.
 
 ## What is there
 
@@ -57,7 +58,7 @@ with 150 ms in store at the start.
 
 ## What it is like
 
-- 500 messages each way between two TS28s take 3.2 to 4.4 s here and 2.6 to 2.8 s between real
+- 500 messages each way between two TS28s take 3.4 to 4.7 s here and 2.6 to 2.8 s between real
   players; the round trip is 20 to 40 ms in both.
 - How distance weakens the signal, and at what strength packets are lost, are guesses:
   whole to 16 m, nothing from 63 m.

@@ -121,6 +121,7 @@ player's `--flavour vanilla` too; `--note` says what is new in it.
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/two.mjs PACKAGE             # two players side by side: Pong by Bluetooth
+    node test/headset.mjs PACKAGE         # music to the page's Bluetooth headset, from the menus
     node test/edges.mjs webkit PLAYER PACKAGE   # swipes from beside the screen (or chromium), ten of each
     node test/chords.mjs PACKAGE    # two fingers and long presses on the YP3's ring
     node test/keys.mjs PACKAGE      # quick presses after a hiccup, on the YP3
