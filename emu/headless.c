@@ -10,20 +10,34 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "air.h"
+#include "btc.h"
 #include "gdb.h"
 #include "panel.h"
 #include "session.h"
 #include "usbip.h"
 #include "window.h"
 
-static struct session s;
+struct trap {
+    uint32_t addr, value;
+    FILE *text;
+};
+static struct player {
+    struct session s;
+    struct trap traps[8];
+    FILE *wav;
+    uint32_t wav_frames, wav_rate;
+} player[AIR_MEMBERS], *who = player;   /* who: the one that commands are for */
+static unsigned players;
+static struct session *s = &player[0].s;
+static struct air *air;
+static uint64_t together;               /* the time they have all reached */
+/* These are the first one's, and only without a second. */
 static struct gdb *gdb;
 static struct window *window;
 static struct usbip *usbip;
 static bool window_closed;
 enum { USB_SLICE = 250000 };         /* ns between looks at the USB/IP socket */
-static FILE *wav;
-static uint32_t wav_frames, wav_rate;
 
 static void usage(void)
 {
@@ -31,7 +45,7 @@ static void usage(void)
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH|now] [add=/CARD/PATH=FILE]...\n"
         "                [open=PLUGIN[:/CARD/PATH]] [gdb=PORT] [usbip=PORT] [usb=full]\n"
-        "                [window=SCALE]\n"
+        "                [window=SCALE] [and PLAYER ...]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "nocard=1: none is in.\n"
         "time: the player's clock at the start, seconds since 1970, local; now: this PC's,\n"
@@ -44,6 +58,8 @@ static void usage(void)
         "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
         "  scale. C: the picture without the glass's round corners, and with them again.\n"
         "  step=1: no, it obeys the commands below, and `run` keeps that pace.\n"
+        "and: another player beside it, up to %u. Their time passes together, and those with\n"
+        "  Bluetooth can find each other (docs/bluetooth.md). Without gdb, usbip and window.\n"
         "commands on stdin:\n"
         "  run MS [usb]      let guest time pass; answers the time and the state. usb: no\n"
         "                    longer than until there is something new from the player's USB\n"
@@ -67,7 +83,10 @@ static void usage(void)
         "                    __threads, so that its first stop names the right thread\n"
         "  usb               what the PC at the end of the cable sees\n"
         "  gdb               is one connected or are we waiting?\n"
-        "  regs, stats, quit\n");
+        "  player N          the one that the commands after it are for; run is for all\n"
+        "  bluetooth         what its controller does\n"
+        "  air [delay MS | loss PERCENT | distance METRES]   what is between them\n"
+        "  regs, stats, quit\n", AIR_MEMBERS);
     exit(2);
 }
 
@@ -84,57 +103,56 @@ static const char *closed(FILE *f)
 
 static void put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
 
-static const char *wav_close(void)
+static const char *wav_close(struct player *who)
 {
+    FILE *wav = who->wav;
     if (!wav)
         return NULL;
     fseek(wav, 0, SEEK_SET);
     fwrite("RIFF", 4, 1, wav);
-    put32(wav, 36 + wav_frames * 4);
+    put32(wav, 36 + who->wav_frames * 4);
     fwrite("WAVEfmt ", 8, 1, wav);
     put32(wav, 16);
     put32(wav, 0x00020001);
-    put32(wav, wav_rate);
-    put32(wav, wav_rate * 4);
+    put32(wav, who->wav_rate);
+    put32(wav, who->wav_rate * 4);
     put32(wav, 0x00100004);
     fwrite("data", 4, 1, wav);
-    put32(wav, wav_frames * 4);
+    put32(wav, who->wav_frames * 4);
     const char *e = closed(wav);
-    wav = NULL;
+    who->wav = NULL;
     return e;
 }
 
 static void on_audio(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate)
 {
-    (void)ctx;
+    struct player *p = ctx;
     if (window)
         window_sound(window, stereo, frames, rate);
-    if (!wav)
+    if (!p->wav)
         return;
-    wav_rate = rate;
-    wav_frames += frames;
-    fwrite(stereo, 4, frames, wav);
+    p->wav_rate = rate;
+    p->wav_frames += frames;
+    fwrite(stereo, 4, frames, p->wav);
 }
 
 static void on_log(void *ctx, const char *text)
 {
-    (void)ctx;
-    fprintf(stderr, "[%.3f] %s\n", s.m->now / 1e9, text);
+    const struct player *p = ctx;
+    if (players > 1)
+        fprintf(stderr, "player %d: ", (int)(p - player) + 1);
+    fprintf(stderr, "[%.3f] %s\n", p->s.m->now / 1e9, text);
 }
-
-static struct trap {
-    uint32_t addr, value;
-    FILE *text;
-} traps[8];
 
 static bool on_trap(struct machine *m, uint32_t addr, uint32_t *r)
 {
-    for (struct trap *t = traps; t < traps + sizeof traps / sizeof *traps; t++) {
+    struct player *p = m->ctx;
+    for (struct trap *t = p->traps; t < p->traps + sizeof p->traps / sizeof *p->traps; t++) {
         if (t->addr != addr)
             continue;
-        uint8_t *p = t->text ? guest_ptr(m, r[0], r[1]) : NULL;
-        if (p) {
-            fwrite(p, 1, r[1], t->text);
+        uint8_t *text = t->text ? guest_ptr(m, r[0], r[1]) : NULL;
+        if (text) {
+            fwrite(text, 1, r[1], t->text);
             fflush(t->text);
         }
         r[0] = t->value;
@@ -146,13 +164,13 @@ static bool on_trap(struct machine *m, uint32_t addr, uint32_t *r)
 static const char *set_trap(uint32_t addr, const char *does)
 {
     static const uint8_t breakpoint[2] = { 0xab, 0xbe };
-    struct trap *t = traps;
+    struct trap *const traps = who->traps, *t = traps;
     addr &= ~1u;
-    while (t < traps + sizeof traps / sizeof *traps && t->addr && t->addr != addr)
+    while (t < traps + sizeof who->traps / sizeof *traps && t->addr && t->addr != addr)
         t++;
-    if (t == traps + sizeof traps / sizeof *traps)
+    if (t == traps + sizeof who->traps / sizeof *traps)
         return "too many traps";
-    uint8_t *p = guest_ptr(s.m, addr, sizeof breakpoint);
+    uint8_t *p = guest_ptr(s->m, addr, sizeof breakpoint);
     if (!p)
         return "not in RAM or flash";
     FILE *text = *does == '=' ? NULL : fopen(does, "ab");
@@ -162,7 +180,7 @@ static const char *set_trap(uint32_t addr, const char *does)
         fclose(t->text);
     *t = (struct trap){ addr, *does == '=' ? strtoul(does + 1, NULL, 0) : 0, text };
     memcpy(p, breakpoint, sizeof breakpoint);
-    guest_wrote(s.m, addr, sizeof breakpoint);
+    guest_wrote(s->m, addr, sizeof breakpoint);
     return NULL;
 }
 
@@ -184,7 +202,7 @@ static uint8_t *read_file(const char *name, size_t *n)
 
 static const char *fb(const char *name)
 {
-    struct panel *p = s.m->panel;
+    struct panel *p = s->m->panel;
     uint16_t *px = malloc(p->width * p->height * sizeof *px);
     FILE *f = fopen(name, "wb");
     if (!f) {
@@ -210,7 +228,7 @@ static const char *write_card(const char *name)
 {
     static uint8_t there[SD_CHUNK];
     static const uint8_t zeros[SD_CHUNK];
-    struct sdcard *c = s.m->card;
+    struct sdcard *c = s->m->card;
     if (!c)
         return "no card";
     int f = open(name, O_RDWR | O_CREAT, 0666);
@@ -249,11 +267,11 @@ static unsigned split(char *line, char *word[6])
 static const char *input(char *word[6], unsigned n)
 {
     if (n == 3 && !strcmp(word[0], "key")) {
-        s.m->key(s.m, word[1], !strcmp(word[2], "down"));
+        s->m->key(s->m, word[1], !strcmp(word[2], "down"));
     } else if (n == 5 && !strcmp(word[0], "touch")) {
-        if (!s.m->touch)
+        if (!s->m->touch)
             return "this player has no touch panel";
-        s.m->touch(s.m, atoi(word[1]), atoi(word[2]), atoi(word[3]),
+        s->m->touch(s->m, atoi(word[1]), atoi(word[2]), atoi(word[3]),
                    !strcmp(word[4], "down"));
     } else {
         return NO_COMMAND;
@@ -277,23 +295,35 @@ static bool turn(void)
     return !window_closed;
 }
 
+/* Several players: a little of each in turn, always in the same order, so that
+ * what one sends is there before the other has come to that time. */
+static void run_all(uint64_t until)
+{
+    while (together < until) {
+        together = until - together > AIR_SLICE ? together + AIR_SLICE : until;
+        for (unsigned i = 0; i < players; i++)
+            if (!player[i].s.m->stop)
+                session_run(&player[i].s, together);
+    }
+}
+
 /* To guest time until; at a player's pace in a window. for_usb: or to its next news. */
 static void run(uint64_t until, bool for_usb)
 {
     unsigned news = usbip ? usbip_news(usbip) : 0;
     if (usbip)
         usbip_turn(usbip);
-    while (s.m->now < until && !s.m->stop && turn() &&
+    while (s->m->now < until && !s->m->stop && turn() &&
            !(for_usb && usbip && usbip_news(usbip) != news)) {
-        uint64_t slice = window ? s.m->now + 5000000 : until;
-        if (usbip && slice > s.m->now + USB_SLICE)
-            slice = s.m->now + USB_SLICE;
+        uint64_t slice = window ? s->m->now + 5000000 : until;
+        if (usbip && slice > s->m->now + USB_SLICE)
+            slice = s->m->now + USB_SLICE;
         if (slice > until)
             slice = until;
         if (gdb)
             gdb_run(gdb, slice);
         else
-            session_run(&s, slice);
+            session_run(s, slice);
         if (usbip)
             usbip_turn(usbip);
         if (window)
@@ -305,7 +335,7 @@ static const char *open_gdb(const char *port, const char *threads)
 {
     if (gdb)
         gdb_close(gdb);
-    gdb = gdb_open(&s, atoi(port), threads ? strtoul(threads, NULL, 0) : 0, monitor);
+    gdb = gdb_open(s, atoi(port), threads ? strtoul(threads, NULL, 0) : 0, monitor);
     if (gdb && window)
         gdb_meanwhile(gdb, turn);
     return gdb ? NULL : "can't listen on that port";
@@ -318,8 +348,12 @@ static const char *command(char *line)
     if (!n)
         return "no command";
     if (!strcmp(word[0], "run") && (n == 2 || (n == 3 && !strcmp(word[2], "usb")))) {
-        run(s.m->now + (uint64_t)(atof(word[1]) * 1e6), n == 3);
-        printf("ok %.3f %s\n", s.m->now / 1e6, window_closed ? "window closed" : session_end_reason(&s));
+        uint64_t ns = (uint64_t)(atof(word[1]) * 1e6);
+        if (players > 1)
+            run_all(together + ns);
+        else
+            run(s->m->now + ns, n == 3);
+        printf("ok %.3f %s\n", s->m->now / 1e6, window_closed ? "window closed" : session_end_reason(s));
     } else if (!strcmp(word[0], "key") || !strcmp(word[0], "touch")) {
         const char *e = input(word, n);
         if (e)
@@ -328,6 +362,8 @@ static const char *command(char *line)
     } else if (!strcmp(word[0], "gdb") && n == 1) {
         puts(gdb && gdb_connected(gdb) ? "ok connected" : "ok waiting");
     } else if (!strcmp(word[0], "gdb") && (n == 2 || n == 3)) {
+        if (players > 1)
+            return "not with several players";
         const char *e = open_gdb(word[1], word[2]);
         if (e)
             return e;
@@ -337,9 +373,9 @@ static const char *command(char *line)
             return "not started with usbip=PORT";
         printf("ok %s\n", usbip_state(usbip));
     } else if (!strcmp(word[0], "pmu") && (n == 2 || n == 3)) {
-        if (!s.m->pmu)
+        if (!s->m->pmu)
             return "no such power chip";
-        uint8_t *reg = &s.m->pmu[strtoul(word[1], NULL, 0) & 0xff];
+        uint8_t *reg = &s->m->pmu[strtoul(word[1], NULL, 0) & 0xff];
         if (n == 3)
             *reg = strtoul(word[2], NULL, 0);
         printf("ok %u\n", *reg);
@@ -347,13 +383,13 @@ static const char *command(char *line)
         const char *e = fb(word[1]);
         if (e)
             return e;
-        printf("ok %u\n", s.m->brightness);
+        printf("ok %u\n", s->m->brightness);
     } else if (!strcmp(word[0], "panel") && n == 1) {
-        const struct panel *p = s.m->panel;
+        const struct panel *p = s->m->panel;
         printf("ok %u %u %u\n", p->width, p->height, p->corner_radius);
     } else if (!strcmp(word[0], "peek") && n == 4) {
         uint32_t at = strtoul(word[1], NULL, 0), len = strtoul(word[2], NULL, 0);
-        uint8_t *p = guest_ptr(s.m, at, len);
+        uint8_t *p = guest_ptr(s->m, at, len);
         FILE *f = p ? fopen(word[3], "wb") : NULL;
         if (!f)
             return p ? CANT_WRITE : "not in RAM or flash";
@@ -365,26 +401,26 @@ static const char *command(char *line)
     } else if (!strcmp(word[0], "poke") && n == 3) {
         uint32_t at = strtoul(word[1], NULL, 0);
         size_t len;
-        uint8_t *d = read_file(word[2], &len), *p = guest_ptr(s.m, at, len);
+        uint8_t *d = read_file(word[2], &len), *p = guest_ptr(s->m, at, len);
         if (p) {
             memcpy(p, d, len);
-            guest_wrote(s.m, at, len);
+            guest_wrote(s->m, at, len);
         }
         free(d);
         if (!p)
             return "not in RAM or flash";
         puts("ok");
     } else if (!strcmp(word[0], "wav") && n == 2) {
-        const char *e = wav_close();
+        const char *e = wav_close(who);
         if (e)
             return e;
         if (strcmp(word[1], "-")) {
-            wav = fopen(word[1], "wb");
-            if (!wav)
+            who->wav = fopen(word[1], "wb");
+            if (!who->wav)
                 return CANT_WRITE;
-            wav_frames = 0;
-            wav_rate = 44100;
-            fseek(wav, 44, SEEK_SET);
+            who->wav_frames = 0;
+            who->wav_rate = 44100;
+            fseek(who->wav, 44, SEEK_SET);
         }
         puts("ok");
     } else if (!strcmp(word[0], "trap") && n == 3) {
@@ -393,7 +429,7 @@ static const char *command(char *line)
             return e;
         puts("ok");
     } else if (!strcmp(word[0], "call") && n == 4) {
-        cpu_interrupt(s.cpu, strtoul(word[1], NULL, 0), strtoul(word[2], NULL, 0),
+        cpu_interrupt(s->cpu, strtoul(word[1], NULL, 0), strtoul(word[2], NULL, 0),
                       strtoul(word[3], NULL, 0));
         puts("ok");
     } else if (!strcmp(word[0], "card") && n == 2) {
@@ -402,18 +438,44 @@ static const char *command(char *line)
             return e;
         puts("ok");
     } else if (!strcmp(word[0], "pull") || !strcmp(word[0], "insert")) {
-        if (!s.m->card)
+        if (!s->m->card)
             return "no card";
         if (n == 2 && word[0][0] == 'i') {
             if (access(word[1], R_OK))
                 return "can't read the file";
-            sdcard_swap(s.m->card, read_card(word[1]));
+            sdcard_swap(s->m->card, read_card(word[1]));
         }
-        sdcard_pull(s.m->card, word[0][0] == 'p');
+        sdcard_pull(s->m->card, word[0][0] == 'p');
         puts("ok");
+    } else if (!strcmp(word[0], "player") && n == 2) {
+        unsigned i = atoi(word[1]);
+        if (i < 1 || i > players)
+            return "no such player";
+        who = &player[i - 1];
+        s = &who->s;
+        puts("ok");
+    } else if (!strcmp(word[0], "air") && (n == 1 || n == 3)) {
+        unsigned v = n == 3 ? strtoul(word[2], NULL, 0) : 0;
+        if (n == 3 && !strcmp(word[1], "delay") && v <= 10000)
+            air->delay_us = v * 1000;
+        else if (n == 3 && !strcmp(word[1], "loss") && v <= 100)
+            air->loss = v;
+        else if (n == 3 && !strcmp(word[1], "distance"))
+            air->distance = v;
+        else if (n == 3)
+            return NO_COMMAND;
+        printf("ok delay=%u loss=%u distance=%u rssi=%d lost=%u\n", air->delay_us / 1000,
+               air->loss, air->distance, air_rssi(air), air_loss(air));
+    } else if (!strcmp(word[0], "bluetooth") && n == 1) {
+        if (!s->m->bt)
+            return "this player has no Bluetooth here";
+        struct btc_state b = btc_state(s->m->bt);
+        printf("ok %s%s%s links=%u%s sent=%u received=%u repeated=%u\n", b.on ? "on" : "off",
+               b.discoverable ? " discoverable" : "", b.connectable ? " connectable" : "",
+               b.links, b.encrypted ? " encrypted" : "", b.sent, b.received, b.repeated);
     } else if (!strcmp(word[0], "regs")) {
         uint32_t r[17];
-        cpu_registers(s.cpu, r);
+        cpu_registers(s->cpu, r);
         printf("ok");
         for (unsigned i = 0; i < 17; i++)
             printf(" %08x", r[i]);
@@ -422,13 +484,13 @@ static const char *command(char *line)
         int percent = atoi(word[1]);
         if (percent < 10 || percent > 100)
             return "a CPU of 10 to 100 percent";
-        s.m->cpu_percent = percent;
-        s.m->clock_changed = true;
+        s->m->cpu_percent = percent;
+        s->m->clock_changed = true;
         puts("ok");
     } else if (!strcmp(word[0], "stats")) {
         printf("ok instructions=%llu guest_ms=%.3f idle_ms=%.3f host_ms=%.1f\n",
-               (unsigned long long)cpu_instructions(s.cpu), s.m->now / 1e6,
-               cpu_idle(s.cpu) / 1e6, clock() * 1e3 / CLOCKS_PER_SEC);
+               (unsigned long long)cpu_instructions(s->cpu), s->m->now / 1e6,
+               cpu_idle(s->cpu) / 1e6, clock() * 1e3 / CLOCKS_PER_SEC);
     } else {
         return NO_COMMAND;
     }
@@ -492,10 +554,10 @@ static const char *option(int argc, char **argv, const char *key)
     return NULL;
 }
 
-int main(int argc, char **argv)
+/* The next player: argv[1] and its options */
+static void start_player(int argc, char **argv)
 {
     struct package p = { 0 };
-    static char line[1024];
     const char *error = NULL, *package, *flash, *card, *value;
     unsigned mib = 1024;
     uint8_t *d;
@@ -566,16 +628,50 @@ int main(int argc, char **argv)
         p.card = NULL;
     }
     if (!error)
-        error = session_start(&s, argv[1], &p, epoch);
+        error = session_start(&player[players].s, argv[1], &p, epoch);
     if (error) {
         printf("error %s\n", error);
-        return 1;
+        exit(1);
     }
-    s.m->audio = on_audio;
-    s.m->log = on_log;
-    s.m->trap = on_trap;
+    struct machine *m = player[players++].s.m;
+    m->audio = on_audio;
+    m->log = on_log;
+    m->trap = on_trap;
+    m->ctx = &player[players - 1];
+    if (m->bt) {
+        uint8_t address[6];
+        memcpy(address, btc_address(m->bt), 6);
+        address[0] = players;           /* one of its own for each */
+        btc_set_address(m->bt, address);
+        air_join(air, m->bt);
+    }
+}
+
+/* These need the program for one player alone. */
+static bool alone(int argc, char **argv)
+{
+    static const char *const keys[] = { "gdb", "usbip", "usb", "window", "step" };
+    for (unsigned k = 0; k < sizeof keys / sizeof *keys; k++)
+        if (option(argc, argv, keys[k]))
+            return true;
+    return false;
+}
+
+int main(int argc, char **argv)
+{
+    static char line[1024];
+    const char *error = NULL, *value;
+
+    air = air_new();
+    for (int from = 0, to; from < argc; from = to) {
+        for (to = from + 1; to < argc && strcmp(argv[to], "and"); to++)
+            ;
+        if (players == AIR_MEMBERS || ((from || to < argc) && alone(argc, argv)))
+            usage();
+        start_player(to - from, argv + from);
+    }
     if ((value = option(argc, argv, "window")) &&
-        !(window = window_open(&s, argv[1], atoi(value), &error))) {
+        !(window = window_open(s, argv[1], atoi(value), &error))) {
         printf("error %s\n", error);
         return 1;
     }
@@ -583,7 +679,7 @@ int main(int argc, char **argv)
     if (full_speed && strcmp(value, "full"))
         usage();
     if ((value = option(argc, argv, "usbip")) &&
-        !(usbip = usbip_open(s.m, argv[1], atoi(value), full_speed, &error))) {
+        !(usbip = usbip_open(s->m, argv[1], atoi(value), full_speed, &error))) {
         printf("error %s\n", error);
         return 1;
     }
@@ -600,7 +696,7 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (window && !option(argc, argv, "step")) {
         run(UINT64_MAX, false);
-        fprintf(stderr, "%s\n", window_closed ? "window closed" : session_end_reason(&s));
+        fprintf(stderr, "%s\n", window_closed ? "window closed" : session_end_reason(s));
         strcpy(line, "quit");
     }
     while (strncmp(line, "quit", 4) && next_line(line, sizeof line) && strncmp(line, "quit", 4)) {
@@ -609,13 +705,16 @@ int main(int argc, char **argv)
             printf("error %s\n", e);
         fflush(stdout);
     }
-    wav_close();
+    for (unsigned i = 0; i < players; i++)
+        wav_close(&player[i]);
     if (gdb)
         gdb_close(gdb);
     if (usbip)
         usbip_close(usbip);
     if (window)
         window_close(window);
-    session_free(&s);
+    for (unsigned i = 0; i < players; i++)
+        session_free(&player[i].s);
+    air_free(air);
     return 0;
 }

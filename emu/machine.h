@@ -68,6 +68,7 @@ struct machine {
     struct panel *panel;
     struct sdcard *card;
     struct usb_port *usb;           /* NULL: not modelled */
+    struct btc *bt;                 /* its Bluetooth controller; NULL: the same */
     unsigned brightness;            /* 0..100 */
     void (*audio)(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate);
     void (*log)(void *ctx, const char *text);

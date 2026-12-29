@@ -13,6 +13,7 @@
 #include <string.h>
 #include <time.h>
 #include "lark.h"
+#include "larkbt.h"
 #include "larkusb.h"
 #include "panel.h"
 #include "sdcard.h"
@@ -33,13 +34,14 @@
 
 #define USB_BASE    0x40050000u
 #define IRQ_USB     0xb
+#define IRQ_BT      0x38
 
 #define US 1000ull
 #define MS 1000000ull
 #define PINS 96u
 #define CLK32M 32000000u
 
-enum { EV_LCD, EV_PCM, EV_CAPTURE, EV_SD, EV_TE, EV_TIMER, EV_WATCHDOG, EV_BOARD, EV_USB,
+enum { EV_LCD, EV_PCM, EV_CAPTURE, EV_SD, EV_TE, EV_TIMER, EV_WATCHDOG, EV_BOARD, EV_USB, EV_BT,
        EVENTS };
 
 struct lark {
@@ -53,6 +55,7 @@ struct lark {
     bool onoff, usb;
     void (*tick)(struct lark *l);
     struct larkusb *port;
+    struct larkbt *bt;
     struct i2c_device *i2c, *talking;
     uint64_t i2c_from;              /* when the transfer began, or NEVER */
     uint8_t i2c_fifo[16];
@@ -104,9 +107,26 @@ static void usb_wake(struct usb_port *p)
         schedule(l, EV_USB, at);
 }
 
+/* The Bluetooth controller's next turn. */
+static void bt_wake(struct machine *m)
+{
+    struct lark *l = (struct lark *)m;
+    uint64_t at = larkbt_next(l->bt);
+    schedule(l, EV_BT, at > m->now ? at : m->now + 1);
+}
+
 /* ---- clocks ---- */
 #define RESET0      0x40000000u     /* 0: held in reset */
 #define CLKEN0      0x40001004u
+#define RESET1      0x40000004u
+#define CLKEN1      0x40001008u
+#define BT_RESET    (1u << 24)
+#define BT_CLOCK    (0x1fu << 24)
+#define PWRGATE     0x40004030u
+#define BT_POWER    (3u << 27)
+#define BT_POWER_ON (2u << 27)
+#define BT_DOORBELL 0x40003010u
+#define BT_IRQ_CLEAR 0x4000301cu
 #define USB_CLOCK   (1u << 10)
 #define USB_RESETS  (3u << 10)
 #define PLL_HZ      192000000u
@@ -729,6 +749,19 @@ static void write_word(struct lark *l, uint32_t a, uint32_t v)
         R(l, a) = v;
         larkusb_power(l->port, R(l, CLKEN0) & USB_CLOCK, (R(l, RESET0) & USB_RESETS) == USB_RESETS);
         return;
+    case RESET1: case CLKEN1: case PWRGATE:
+        R(l, a) = v;
+        larkbt_run(l->bt, R(l, RESET1) & BT_RESET && (R(l, CLKEN1) & BT_CLOCK) == BT_CLOCK &&
+                          (R(l, PWRGATE) & BT_POWER) == BT_POWER_ON);
+        return;
+    case BT_DOORBELL:
+        R(l, a) = v;
+        if (v & 1)
+            larkbt_doorbell(l->bt);
+        return;
+    case BT_IRQ_CLEAR:
+        larkbt_clear_irq(l->bt);
+        return;
     case CACHE_XIP: case CACHE_PSRAM:       /* done at once */
     case EFUSE_CTL: case EFUSE_KEY:
         return;
@@ -807,6 +840,10 @@ static void run_events(struct machine *m)
                 schedule(l, EV_USB, p->turn(p->host, m->now));
             break;
         }
+        case EV_BT:
+            larkbt_turn(l->bt);
+            bt_wake(m);
+            break;
         }
     }
 }
@@ -837,6 +874,7 @@ static void reset(struct machine *m)
     panel_reset(m->panel);
     larkusb_power(l->port, false, false);
     larkusb_reset(l->port);
+    larkbt_run(l->bt, false);
     if (larkusb_port(l->port)->turn)
         schedule(l, EV_USB, m->now + 1);
 
@@ -872,6 +910,7 @@ static void free_machine(struct machine *m)
     free(l->nor);
     i2c_free(l->i2c);
     free(l->port);
+    larkbt_free(l->bt);
     free(l);
 }
 
@@ -918,6 +957,9 @@ struct lark *lark_new(const struct lark_board *board, uint8_t *flash,
     l->port = larkusb_new(m, IRQ_USB, usb_wake);
     m->usb = larkusb_port(l->port);
     m->usb->owner = l;
+    larkbt_files(flash, flash_size);
+    l->bt = larkbt_new(m, IRQ_BT, bt_wake);
+    m->bt = larkbt_controller(l->bt);
     reset(m);
     return l;
 }
