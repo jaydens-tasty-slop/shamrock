@@ -94,9 +94,13 @@ static bool full(const struct musb *u, unsigned ep)
 }
 
 /* RXCOUNT: what there is to read, with what has come of a packet still on the
- * bus (measured). With two in it reads 64 (measured, at full speed): that it
- * never says more than one packet's size is a guess from that. Once it has
- * lost a packet it stays that much short, below 0 too (measured). */
+ * bus (measured). With two in it reads 64 (measured, at full speed, only with
+ * full 64-byte packets): that it never says more than one packet's size is a
+ * guess from that. Behind a short packet nothing is counted: 31 bytes and then
+ * a write's data, sent in one go, read 31 at once and up to 3 ms later, every
+ * time (one real YP4 and one D30, full speed, 2026-12-29). Whether the
+ * chip refuses the second packet meanwhile isn't known: here it waits. Once it
+ * has lost a packet it stays that much short, below 0 too (measured). */
 static unsigned count(const struct musb *u, unsigned ep)
 {
     const struct fifo *f = &u->ep[ep].rx;
@@ -104,6 +108,8 @@ static unsigned count(const struct musb *u, unsigned ep)
     unsigned n = f->n - f->at, max = u->ep[ep].rxmaxp;
     if (!u->sl6806 || !ep)
         return n;
+    if (f->packets && f->first < max)
+        return ((f->at < f->first ? f->first - f->at : 0) - f->lost) & 0xffff;
     if (p->coming && p->coming_ep == ep && p->busy > u->m->now) {
         uint64_t left = (p->busy - u->m->now) * (p->high ? 480 : 12) / 8000;
         n += left < p->coming ? p->coming - left : 0;

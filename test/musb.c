@@ -151,6 +151,26 @@ static void plug_in(bool sl6806, uint8_t power, bool full_port, bool high)
     }
     assert(done && !(rd(RXCSR, 2) & READY));
 
+    /* a disk's command and its data at once: the count is the command's alone */
+    struct urb command = { .ep = 1, .data = sent, .length = 31, .complete = on_done };
+    out.length = bulk;
+    usbhost_submit(h, &command);
+    usbhost_submit(h, &out);
+    run(5, false);
+    assert(rd(RXCSR, 2) & READY && rd(RXCOUNT, 2) == 31);
+    assert(!!(rd(RXCSR, 2) & FULL) == (room == 2));
+    rd(FIFO + 4, 4);
+    assert(rd(RXCOUNT, 2) == 27 || !sl6806);
+    wr(RXCSR, AUTO_CLEAR, 2);
+    run(1, false);
+    assert(rd(RXCSR, 2) & READY && rd(RXCOUNT, 2) == bulk);
+    for (unsigned i = 0; i < bulk; i += 4) {
+        uint32_t v = rd(FIFO + 4, 4);
+        assert(!memcmp(&v, sent + i, 4));
+    }
+    run(1, false);
+    assert(!(rd(RXCSR, 2) & READY));
+
     /* how long 64 KB are on the bus, with a driver that takes no time */
     uint8_t *much = calloc(1, 65536);
     struct urb big = { .ep = 1, .data = much, .length = 65536, .complete = on_done };
