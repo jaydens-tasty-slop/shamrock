@@ -40,6 +40,7 @@ try {
     check(`${plugin}: only the player shows`, slim === 'player', slim);
     const fits = await frame.evaluate(() => { const r = [...document.querySelectorAll('#bezel, #controls > *')].map(e => e.getBoundingClientRect()); return r.every(b => b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth); });
     check(`${plugin}: it fits the frame`, fits);
+    check(`${plugin}: each key's name fits on it`, await frame.evaluate(() => [...document.querySelectorAll('#controls .key')].every(k => k.scrollWidth <= k.clientWidth)));
     check(`${plugin}: nothing is loaded before the tap`, !server.requests.some(p => p.endsWith('.xz') || p.endsWith('.wasm')), server.requests);
     const cdp = engine === 'chromium' ? await context.newCDPSession(page) : null;
     const drag = async (y = 400) => {
