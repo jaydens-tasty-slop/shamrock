@@ -120,7 +120,7 @@ function again(ms) {
 
 function report() {
   const m = { type: 'tick', stats: { instructions: x.instructions(), guestMs: x.guest_ms(),
-                                     idleMs: x.idle_ms(), underruns, percent } };
+                                     idleMs: x.idle_ms(), underruns, percent, headset: x.headset_doing() } };
   const move = [];
   const p = x.frame();
   if (p) {
@@ -248,6 +248,7 @@ onmessage = async ({ data: m }) => {
       case 'start': await start(m); break;
       case 'speedTest': await speedTest(); break;
       case 'key': case 'touch': input(m); break;
+      case 'headset': x.headset_on(m.on); break;
       case 'pause': running = false; break;
       case 'resume': resume(); break;
       case 'saveCard': saveCard(); break;

@@ -6,7 +6,7 @@ const LONGEST_QUEUE = 60;       // refreshes
 
 export async function createEmulator({ player, file, extras, open, card, settings, air, onAudio, onStatus, onExit }) {
   const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
-  let totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100 };
+  let totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100, headset: 0 };
   const pictures = [];          // not shown yet
   let asked = 0, waited = 0;
   let started = false, ended = false, saves = [];
@@ -60,6 +60,8 @@ export async function createEmulator({ player, file, extras, open, card, setting
     },
     key(name, down, at = performance.now()) { worker.postMessage({ type: 'key', name, down, at }); },
     touch(id, x, y, down, at = performance.now()) { worker.postMessage({ type: 'touch', id, x, y, down, at }); },
+    // a Bluetooth headset beside the player; stats().headset: 1 it waits, 2 linked, 3 it plays
+    headset(on) { worker.postMessage({ type: 'headset', on }); },
     stats: () => totals,
     pause() { worker.postMessage({ type: 'pause' }); },
     resume() { worker.postMessage({ type: 'resume' }); },

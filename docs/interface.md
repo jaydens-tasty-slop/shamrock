@@ -6,7 +6,7 @@ runs in a worker; the calls below are for the page's main thread.
 
 ```js
 const emu = await createEmulator({ player, file: { name, bytes, once }, extras, open, card,
-                                   onAudio, onStatus, onExit });
+                                   settings, air, onAudio, onStatus, onExit });
 ```
 
 - `player`: `"yp3"`, `"yp3-t28m"`, `"yp4"`, `"m7"`, `"d30"`, `"ts17"` or `"ts28"`.
@@ -22,6 +22,11 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
 - `card`: what `saveCard()` returned earlier for the same file, all of it, the
   newest of each `index`; or null for a fresh card: the build's own card files.
   The same file always unpacks to the same card.
+- `settings`: null, or lines as in `config.cfg` that the player has at each start
+  (`"bluetooth: on"`). They are on the card, so keep that card apart too.
+- `air`: null, or this player's number among those in other frames and tabs, 1 to 255, for its
+  Bluetooth address (`docs/bluetooth.md`). They reach each other through a BroadcastChannel,
+  `shamrock-air`; a message `{ set: { delay, loss, distance } }` there sets what is between them all.
 - `onStatus({ stage, progress })`: text and 0..1 while loading.
 - `onExit({ reason })`: `"power off"`, or a crash or fault in words.
 - `onAudio(samples, rate)`: interleaved stereo Int16Array, any chunk size and
@@ -46,6 +51,8 @@ Methods:
   `percent`: 100, or less while the host is too slow and the player's CPU runs
   slower for it (its clock, sound and screen keep their pace). `idleMs` is guest time the firmware slept: instructions / (guestMs - idleMs)
   is its working speed.
+- `headset(on)`: a Bluetooth headset beside the player; `stats().headset` is 0 without it,
+  1 while it waits, 2 linked, 3 playing. Its sound comes by `onAudio`.
 - `pause()`, `resume()`, `stop()`.
 - `saveCard()`: a promise of what was written to the card since the last call:
   `[{ index, bytes }]`, 64 KiB pieces. Often empty.
@@ -65,6 +72,9 @@ player first.
   time. It works with every build that has the plugin; without it the page says so.
 - `&embed`: the player and its keys alone, for an `<iframe>` in any site's page. 340 x 600
   pixels hold every player. Nothing but the page and the build list is loaded before the tap.
+
+- `two.html` with the same `build`, `player` and `open`: two players side by side. `&player2=`: the
+  right one, if it is another. In its frames `&as=1` and `&as=2` give each its own card.
 
 ## Demos
 

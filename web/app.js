@@ -432,6 +432,14 @@ async function takeSeat(first) {
     }))) return n;
   return AS || 1 + Math.floor(Math.random() * 255);
 }
+// The emulator's own headset: a switched-on one that the player can search for
+const showHeadset = () => {
+  $('headset-does').textContent = !$('headset').checked ? "You hear what arrives there"
+    : ["It is switched on with the player", 'Switch Bluetooth on in the player and search for "Shamrock Headset"',
+      'Connected', "Playing: you hear what arrives there"][emu?.stats().headset ?? 0];
+};
+$('headset').addEventListener('change', () => { emu?.headset($('headset').checked); showHeadset(); });
+setInterval(() => { if ($('more-sheet').open) showHeadset(); }, 500);
 $('open-pair').addEventListener('click', () => { location.href = 'two.html' + linkOf(current); });
 const seat = takeSeat(AS || 3);         // 1 and 2 are two.html's
 
@@ -504,6 +512,7 @@ async function start() {
     });
     if (!live()) { e.stop(); return; }
     emu = e;
+    if ($('headset').checked) e.headset(true);
     if (name) {
       const k = await CardKeeper.start(name, e, why => { if (live()) note(why); });
       if (emu !== e) { k.stop({ keep: false }); return; }     // it was stopped meanwhile
@@ -683,7 +692,7 @@ for (const d of document.querySelectorAll('dialog.sheet')) {
 }
 $('open-players').addEventListener('click', () => openSheet(openPlayers));
 $('open-picker').addEventListener('click', () => openSheet(openBuilds));
-$('open-more').addEventListener('click', () => openSheet(() => { askReset(false); showKeeping(); $('more-sheet').showModal(); }));
+$('open-more').addEventListener('click', () => openSheet(() => { askReset(false); showKeeping(); showHeadset(); $('more-sheet').showModal(); }));
 
 // Asks once more on the button itself: resetting can't be undone.
 let resetAsked = false;

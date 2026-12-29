@@ -24,6 +24,10 @@ build/%.o: emu/%.c $(HEADERS)
 build/test-musb: test/musb.c build/musb.o build/usbhost.o
 	$(CC) $(CFLAGS) $(DEFS) -o $@ $^
 
+build/test-btc: test/btc.c emu/btc.c emu/air.c emu/headset.c emu/sbc.c $(HEADERS)
+	$(CC) $(CFLAGS) $(DEFS) -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	    -o $@ $(filter %.c,$^) -lm
+
 # the CPU core alone, for test/cpu_vs_qemu.py
 build/cputest: test/cputest.c build/cpu.o build/decode.o build/fpu.o
 	$(CC) $(CFLAGS) $(DEFS) -o $@ $^ -lm

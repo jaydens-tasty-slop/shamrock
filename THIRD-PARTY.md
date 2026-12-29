@@ -37,6 +37,17 @@ of all the code that was read allow.
   (c) 2022 RinHizakura. Read: `gdbstub.h`, `gdbstub.c`, `conn.c` and parts of
   the rest, summarised, before `emu/gdb.c` was written.
 
+## The Bluetooth headset's decoder
+
+- **SBC library of BlueZ**, http://www.bluez.org, LGPL-2.1-or-later, Copyright (C)
+  2004-2010 Marcel Holtmann, 2004-2005 Henryk Ploetz, 2005-2008 Brad Midgley, 2008-2010
+  Nokia Corporation, 2012-2013 Intel Corporation. Read: its encoder, as it is in Rockbox's
+  port (`firmware/bluetooth/sbc_enc.c`), before `emu/sbc.c` was written. The tables there
+  are taken from it; treat the file as derived from the library.
+- The controller (`emu/btc.c`) and the headset were written after Rockbox's own stack
+  (`firmware/bluetooth`, GPL-2.0-or-later) and the Bluetooth specifications. No other
+  controller's or emulator's source was read for them.
+
 The MIT licence, for the parts above that are under it:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy

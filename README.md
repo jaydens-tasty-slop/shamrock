@@ -27,7 +27,10 @@ client on this PC, Linux's own among them, with Rockbox's USB stack and driver a
 (`docs/usb.md`).
 
 The radio (not on the YP4 and the M7) finds a few stations that don't exist, each playing a few notes
-(`test/radio.py`). Not there: the microphone (it records silence) and Bluetooth.
+(`test/radio.py`). Not there: the microphone (it records silence).
+
+The TS17 and the TS28 have Bluetooth: two of them find each other, side by side on the page or
+in the headless program, and there is a headset to stream to (`docs/bluetooth.md`). The others don't have it yet.
 Speeds are close to the player's, not exact, so don't use it to measure how fast
 the firmware is. The TS17's and TS28's caches aren't modelled: their code in flash and in the
 large RAM runs faster than on the player. On the YP3-T28M, eleven functions that run from flash take within 3% of the
@@ -110,10 +113,14 @@ player's `--flavour vanilla` too; `--note` says what is new in it.
     test/shell.py PLAYER ELF PACKAGE       # a dev build's shell, by trap and call
     make build/test-musb && build/test-musb   # the SL6801's and SL6806's USB controller alone, high speed too
     test/usb.py PLAYER PACKAGE      # the player as a USB disk: read, write, pull the cable, eject
+    make build/test-btc && build/test-btc     # the Bluetooth controller and the headset alone, and nonsense
+    test/bluetooth.py BUILD BUILD   # two players linked by Bluetooth, dev builds; --games: Pong, chat, chess
+    test/headset.py BUILD           # music with covers to the Bluetooth headset
     test/charge.py PLAYER PACKAGE   # an SL6806 player: when Rockbox charges it (minutes)
     test/usb_linux.py PLAYER PACKAGE    # the same by Linux's drivers, in a virtual machine
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
+    node test/two.mjs PACKAGE             # two players side by side: Pong by Bluetooth
     node test/edges.mjs webkit PLAYER PACKAGE   # swipes from beside the screen (or chromium), ten of each
     node test/chords.mjs PACKAGE    # two fingers and long presses on the YP3's ring
     node test/keys.mjs PACKAGE      # quick presses after a hiccup, on the YP3
@@ -133,10 +140,11 @@ player's `--flavour vanilla` too; `--note` says what is new in it.
 - `emu/`: the emulator, in C. `cpu.c`, `decode.c`, `fpu.c`: the processor. `sl6801.c`: the
   chip of the YP3 and the YP3-T28M, and its sibling in the YP4, the M7 and the D30, the SL6806.
   `yp3.c`, `yp3t28m.c`, `yp4.c`, `m7.c`, `d30.c`: their boards. `lark.c`: the
-  chip of the TS17 and the TS28. `tengsen.c`: their boards. `larkusb.c`: their USB controller. `musb.c`: the USB controller of the
+  chip of the TS17 and the TS28. `tengsen.c`: their boards. `larkusb.c`: their USB controller. `larkbt.c`,
+  `btc.c`, `air.c`: their Bluetooth, and what is between two of them; `headset.c`, `sbc.c`: a headset. `musb.c`: the USB controller of the
   first five; `usbhost.c`, `usbip.c`: the PC at the other end of its cable. `machine.h` is what lies between them.
 - `web/`: the page. `app.js` runs it, `picker.js` has the lists of players and builds, `keep.js`
-  what is kept, `players.js` the players: screens, keys, help. `drawing.js` draws them. `docs/interface.md`: what it and the emulator say to each other.
+  what is kept, `players.js` the players: screens, keys, help. `drawing.js` draws them. `two.html`: two players side by side. `docs/interface.md`: what it and the emulator say to each other.
 - `docs/cpu-core.md`: why it has its own processor core.
 
 Licence: GPL-2.0-or-later, like Rockbox (`LICENSE`). Shamrock is a derived work: it learned from QEMU,
