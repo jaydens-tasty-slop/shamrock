@@ -27,6 +27,7 @@ browser.serve['/emu/worker.js'] = slow;
 try {
   await size(390, 844, 3, true);
   await go('?player=' + player);
+  await js(`document.getElementById('show-speed').click()`);
   await tap('#start');
   await until(`document.getElementById('start').hidden`, 'started');
   const seen = [];

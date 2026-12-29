@@ -38,7 +38,7 @@ async function visit(q) {
   // counts the sound the page hands to its player
   await page.addInitScript(() => { self.heard = { frames: 0, max: 0 }; const p = MessagePort.prototype, post = p.postMessage; p.postMessage = function (m, ...r) { if (m?.samples) { heard.frames += m.samples.length / 2; for (const v of m.samples) heard.max = Math.max(heard.max, Math.abs(v)); } return post.call(this, m, ...r); }; });
   await page.goto(SITE + q);
-  await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('build-sub').textContent.length > 12, null, { timeout: 30000 });
+  await page.waitForFunction(() => self.crossOriginIsolated && !document.body.classList.contains('loading'), null, { timeout: 30000 });
 }
 const shot = name => page.screenshot({ path: path.join(OUT, `live-${name}.png`) });
 const text = id => page.evaluate(i => document.getElementById(i).textContent, id);
@@ -46,14 +46,14 @@ const text = id => page.evaluate(i => document.getElementById(i).textContent, id
 try {
   await visit('');
   check('the headers are there', await page.evaluate(() => self.crossOriginIsolated && !!self.SharedArrayBuffer));
-  await page.click('#open-picker'); await page.waitForTimeout(500);
+  await page.click('#open-more'); await page.waitForTimeout(500);
   await page.click('#keep-all');
-  await page.waitForFunction(() => document.getElementById('keep-all').textContent.endsWith(': kept') && document.getElementById('keep-progress').hidden, null, { timeout: 400000 });
-  console.log(`live: ${await text('keep-all')}`);
+  await page.waitForFunction(() => document.getElementById('keep-all').textContent === 'All kept' && document.getElementById('keep-progress').hidden, null, { timeout: 400000 });
+  console.log(`live: ${await text('keep-all')}, ${await text('keep-all-what')}`);
   const credits = await page.getAttribute('#extras-credits', 'href');
   check('the credits are there', await page.evaluate(async u => (await (await fetch(u)).text()).includes('Kimiko Ishizaka'), credits), credits);
   await page.click('#extras-add');
-  await page.waitForFunction(() => !document.getElementById('picker').open, null, { timeout: 120000 });
+  await page.waitForFunction(() => !document.getElementById('more-sheet').open, null, { timeout: 120000 });
   await page.waitForTimeout(500);
 
   down = true; for (const c of open) c.destroy();
@@ -68,8 +68,9 @@ try {
     const at = async sel => page.locator(sel).first().boundingBox(), press = async (x, y, wait = 1500) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(wait); };
     if (await page.locator('.pad').count()) {
       const pad = await at('.pad'), key = (x, y) => press(pad.x + pad.width * x, pad.y + pad.height * y);
-      const home = p === 'ts17' ? '.key:text("Power")' : '.combos .key';
-      if (await page.locator(home).count()) { const k = await at(home); await press(k.x + k.width / 2, k.y + k.height / 2, 1500); }
+      const home = '.key:text("Power")';
+      if (p === 'ts17') { const k = await at(home); await press(k.x + k.width / 2, k.y + k.height / 2, 1500); }
+      if (p === 'yp3') await key(.2, .2);           // between Up and Left
       await key(.5, .5); await key(.5, .1); await key(.5, .5); await key(.5, .5);
       await page.waitForTimeout(4000);
       await page.evaluate(() => { heard.frames = heard.max = 0; }); await page.waitForTimeout(3000);

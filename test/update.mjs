@@ -19,17 +19,19 @@ async function visit(q, offline = false) {
   page = await context.newPage();
   page.on('pageerror', e => check('no errors', false, e.message));
   await page.goto(SITE + q);
-  await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('build-sub').textContent.length > 12, null, { timeout: 30000 });
+  await page.waitForFunction(() => self.crossOriginIsolated && !document.body.classList.contains('loading'), null, { timeout: 30000 });
 }
 const kept = () => page.evaluate(async () => (await Promise.all((await caches.keys()).map(async c => (await (await caches.open(c)).keys()).map(r => `${c} ${new URL(r.url).pathname.split('/').pop()}`)))).flat().sort());
 async function keepAll() {
-  await page.click('#open-picker'); await page.waitForTimeout(500); await shot(`${when}-1`);
+  // an older page has it all in one list
+  const sheet = await page.locator('#open-more').count() ? 'more-sheet' : 'picker';
+  await page.click(sheet === 'picker' ? '#open-picker' : '#open-more'); await page.waitForTimeout(500); await shot(`${when}-1`);
   console.log(`update: ${await text('keep-all')}; ${await text('extras-add')}`);
   if (await page.isEnabled('#keep-all')) await page.click('#keep-all');
-  await page.waitForFunction(() => document.getElementById('keep-all').textContent.endsWith(': kept') && document.getElementById('keep-progress').hidden, null, { timeout: 400000 });
-  if (await page.isEnabled('#extras-add')) {
+  await page.waitForFunction(() => /: kept$|^All kept$/.test(document.getElementById('keep-all').textContent) && document.getElementById('keep-progress').hidden, null, { timeout: 400000 });
+  if (await page.isVisible('#extras-add') && await page.isEnabled('#extras-add')) {
     await page.click('#extras-add');
-    await page.waitForFunction(() => !document.getElementById('picker').open, null, { timeout: 200000 });
+    await page.waitForFunction(id => !document.getElementById(id).open, sheet, { timeout: 200000 });
   } else await page.keyboard.press('Escape');
   await page.waitForTimeout(1000);
 }

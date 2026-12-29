@@ -51,10 +51,10 @@ async function once(name, height, inset) {
     page.on('pageerror', e => check('no errors', false, e.message));
     page.on('console', m => m.type() === 'error' && console.log('edges: ' + m.text()));
     await page.goto(server.base + '?player=' + player);
-    await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('build-sub').textContent.includes('Rockbox'), null, { timeout: 30000 });
+    await page.waitForFunction(() => self.crossOriginIsolated && !document.body.classList.contains('loading'), null, { timeout: 30000 });
     await page.evaluate(() => localStorage.setItem('shamrock-extras', 'on'));      // read as the player starts
     // the notch and the home bar of an installed page
-    if (inset) { await page.addStyleTag({ content: 'body { padding-top: 47px !important; padding-bottom: 34px !important }' }); await page.evaluate(() => dispatchEvent(new Event('resize'))); }
+    if (inset) { await page.addStyleTag({ content: 'html { --top: 47px !important; --bottom: 34px !important }' }); await page.evaluate(() => dispatchEvent(new Event('resize'))); }
     await page.evaluate(() => {
       // a finger made of events: setPointerCapture refuses a pointer that isn't there
       const caught = new Map(), up = new Set(['pointerup', 'pointercancel']);

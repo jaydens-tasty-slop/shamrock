@@ -107,7 +107,7 @@ try {
     };
   }, [view === 'real', TOP, H - 6, TITLE]);
   await page.goto(server.base + '?player=' + player);
-  await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('build-sub').textContent.includes('Rockbox'), null, { timeout: 30000 });
+  await page.waitForFunction(() => self.crossOriginIsolated && !document.body.classList.contains('loading'), null, { timeout: 30000 });
   const r = await page.evaluate(() => { const { left, top, width, height } = document.getElementById('screen').getBoundingClientRect(); return { left, top, width, height }; });
   const k = r.width / W;                                // CSS pixels for one of the player's
   console.log(`flicks: ${player}, ${view}: ${r.width.toFixed(0)}x${r.height.toFixed(0)} CSS pixels, ${k.toFixed(3)} for one of the player's`);

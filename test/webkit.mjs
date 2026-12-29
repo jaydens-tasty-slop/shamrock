@@ -31,7 +31,7 @@ const open = async q => {
   page = await context.newPage();
   page.on('pageerror', e => check('no errors', false, e.message));
   await page.goto(server.base + q);
-  await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('build-sub').textContent.includes('Rockbox'), null, { timeout: 20000 });
+  await page.waitForFunction(() => self.crossOriginIsolated && !document.body.classList.contains('loading'), null, { timeout: 20000 });
 };
 const shot = name => OUT && page.screenshot({ path: path.join(OUT, `webkit-${name}.png`) });
 const text = id => page.evaluate(i => document.getElementById(i).textContent, id);
@@ -45,11 +45,11 @@ const memory = async () => {
 const players = Object.keys(files);
 try {
   await open('?player=' + players[0]);
-  await page.click('#open-picker'); await page.waitForTimeout(500);
-  await page.evaluate(() => document.getElementById('keeping').scrollIntoView()); await shot('keeping');
+  await page.click('#open-picker'); await page.waitForTimeout(500); await shot('keeping');
+  if (players.length > 1) { await page.click('#close-picker'); await page.click('#open-more'); await page.waitForTimeout(500); }
   const cut = '/' + files[players[0]].url;
   server.cut[cut] = 5e6;
-  await page.click(players.length > 1 ? '#keep-all' : '#keep-one');
+  await page.click(players.length > 1 ? '#keep-all' : '#list-release .keep');
   let most = await memory(), first = most;
   const watch = setInterval(async () => { most = Math.max(most, await memory()); }, 300);
   await page.waitForFunction(n => document.querySelectorAll('#kept .play').length === n && document.getElementById('keep-progress').hidden, players.length, { timeout: 120000 });
@@ -58,12 +58,13 @@ try {
   check(`${players.length} kept, after a break at 5 MB (resumed at ${server.ranges})`, server.ranges.length === 1 && server.ranges[0] >= 4e6, server.ranges);
   console.log(`webkit: ${first.toFixed(0)} MB before, at most ${most.toFixed(0)} MB while keeping; ${await text('keep-room')}`);
   await page.waitForTimeout(300); await shot('kept');
+  if (players.length === 1) { check('the row says so', (await page.textContent('#list-release .keep')).includes('Kept')); await page.click('#close-picker'); await page.click('#open-more'); }
   if (listed.extras) {
     await page.click('#extras-add');
-    await page.waitForFunction(() => !document.getElementById('picker').open, null, { timeout: 60000 });
-    await page.click('#open-picker');
-    const t = Date.now(); await page.waitForFunction(() => document.getElementById('extras-add').textContent.startsWith('On every'), null, { timeout: 15000 }).catch(() => {}); console.log(`webkit: the picker was right after ${Date.now() - t} ms`);
-    check('the test music is on the cards', (await text('extras-add')).startsWith('On every') && await page.evaluate(async u => (await fetch(u)).ok, await page.getAttribute('#extras-credits', 'href')), await text('extras-add'));
+    await page.waitForFunction(() => !document.getElementById('more-sheet').open, null, { timeout: 60000 });
+    await page.click('#open-more');
+    const t = Date.now(); await page.waitForFunction(() => document.getElementById('extras-what').textContent.startsWith('On every'), null, { timeout: 15000 }).catch(() => {}); console.log(`webkit: the picker was right after ${Date.now() - t} ms`);
+    check('the test music is on the cards', (await text('extras-what')).startsWith('On every') && await page.evaluate(async u => (await fetch(u)).ok, await page.getAttribute('#extras-credits', 'href')), await text('extras-what'));
     await page.evaluate(() => document.getElementById('extras').scrollIntoView()); await shot('extras');
   }
   await context.close();
@@ -75,7 +76,7 @@ try {
   await page.waitForFunction(() => document.getElementById('start').hidden || document.getElementById('start').classList.contains('error'), null, { timeout: 30000 });
   console.log(`webkit: it started ${Date.now() - began} ms after the tap`);
   await page.waitForTimeout(500); await shot('kept-instead');
-  check('a build that is not here: the kept one starts, and the page says so', await page.evaluate(() => document.getElementById('start').hidden) && !(await text('build-sub')).includes('not kept') && (await text('card-note')).includes('the build you kept'), [await text('build-sub'), await text('start-sub'), await text('card-note')]);
+  check('a build that is not here: the kept one starts, and the page says so', await page.evaluate(() => document.getElementById('start').hidden) && (await text('build-sub')) === 'Release · 23 Dec' && (await text('card-note')).includes('the build you kept'), [await text('build-sub'), await text('start-sub'), await text('card-note')]);
   await context.close();
   for (const p of players) {
     await open('?player=' + p);
@@ -83,11 +84,11 @@ try {
     await page.waitForFunction(() => document.getElementById('start').hidden || document.getElementById('start').classList.contains('error'), null, { timeout: 60000 });
     await page.waitForTimeout(9000);
     const colors = await page.evaluate(() => { const c = document.getElementById('screen'); return new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size; });
-    check(`${p} boots without a connection: ${(await text('speed')).replace('\n', ', ')}`, await page.evaluate(() => document.getElementById('start').hidden) && colors > 1, [colors, await text('start-sub')]);
+    check(`${p} boots without a connection: ${await text('speed')}`, await page.evaluate(() => document.getElementById('start').hidden) && colors > 1, [colors, await text('start-sub')]);
     await shot('offline-' + p);
     if (listed.extras && !await page.isHidden('.pad')) {        // Home, then Files
       const at = await page.locator('.pad').boundingBox(), tap = async (x, y) => { await page.touchscreen.tap(at.x + at.width * x, at.y + at.height * y); await page.waitForTimeout(1500); };
-      if (await page.locator('.combos .key').count()) await page.tap('.combos .key'); await page.waitForTimeout(1000);
+      await tap(.2, .2);        // between Up and Left
       await tap(.5, .5); await shot('files-' + p);
     }
     await context.close();

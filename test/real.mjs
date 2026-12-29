@@ -28,7 +28,7 @@ async function press(...names) {
   await touch('touchStart', ...points); await sleep(120); await touch('touchEnd');
   return still();
 }
-const home = async () => { await tap('.combos .key'); return still(); };
+const home = () => press('up', 'left');
 // Counts the sound the page hands to its player, by listening on the way.
 const listen = `(()=>{window.__sound=[];const p=MessagePort.prototype,o=p.postMessage;p.postMessage=function(m,...r){if(m?.samples)__sound.push([m.rate,m.samples.slice()]);return o.call(this,m,...r)}})()`;
 const heard = () => js(`(()=>{const all=__sound.splice(0);let frames=0,ups=0,max=0,last=0,rate=0;for(const [r,s] of all){rate=r;for(let i=0;i<s.length;i+=2){const v=s[i];if(last<0&&v>=0)ups++;last=v;max=Math.max(max,Math.abs(v));frames++}}return{rate,frames,max,hz:frames?ups*rate/frames:0}})()`);
@@ -51,6 +51,7 @@ try {
   await size(390, 844, 3, true);
   await go('?player=yp3');
   if (PART === 'keys') {
+    await js(`document.getElementById('show-speed').click()`);
     await boot();
     await shot('real-welcome');
     const welcome = await picture(), menu = await home();
@@ -69,7 +70,7 @@ try {
     check('it goes on after a pause', a !== b);
     await sleep(1500);
     const speed = await js(`document.getElementById('speed').textContent`);
-    check('speed: ' + speed.replace('\n', ', '), /(9\d|10\d)% speed/.test(speed), speed);
+    check('speed: ' + speed, /(9\d|10\d)% speed/.test(speed), speed);
   }
   if (PART === 'sound') {
     await js(listen);
@@ -87,28 +88,28 @@ try {
     check('it plays on after a pause', Math.abs(again.hz - 440) < 5 && again.frames > again.rate * 1.7, again);
   }
   if (PART === 'speed') {
-    await boot(); await tap('#pause');
-    await tap('#speed-test'); await sleep(500);
+    await boot();
+    await tap('#open-more'); await js(`document.getElementById('speed-test').click()`); await sleep(500);
     for (let i = 0; i < 20 && !await js(`document.querySelectorAll('.result').length`); i++) await sleep(1000);
     const text = await js(`document.getElementById('speed-dialog').innerText`);
     check('the speed test answers: ' + text.split('\n').slice(1, 8).join(' '), await js(`document.querySelectorAll('.result').length === 3`), text);
     await shot('real-speed');
-    await js(`document.getElementById('close-speed').click()`); await tap('#start'); await sleep(300);
-    check('the paused player goes on afterwards', await js(`document.getElementById('start').hidden`));
+    await js(`document.getElementById('close-speed').click()`); await sleep(300);
+    check('the player goes on afterwards', await js(`document.getElementById('start').hidden`));
   }
   if (PART === 'offline') {
     await tap('#open-picker'); await sleep(300);
-    await js(`document.getElementById('keep-one').click()`);
-    await until(`document.querySelectorAll('#kept .play').length===1&&document.getElementById('keep-progress').hidden`, 'the build kept', 60);
+    await tap('#list-release .keep');
+    await until(`document.querySelector('#list-release .keep').dataset.state==='kept'&&document.getElementById('keep-progress').hidden`, 'the build kept', 60);
     browser.down = true;
     // Rockbox drops keys that come while it still draws its welcome screen
     const files = async () => { await go('?player=yp3'); await boot(); await sleep(1000); const first = await picture(), menu = await home(); return [first, menu, await press('select')]; };
     const [first, menu, without] = await files(); await shot('real-offline');
     check('a kept build runs without a connection', first !== menu && menu !== without);
     browser.down = false;
-    await go('?player=yp3'); await tap('#open-picker'); await sleep(300);
+    await go('?player=yp3'); await tap('#open-more'); await sleep(300);
     await js(`document.getElementById('extras-add').click()`);
-    await until(`!document.getElementById('picker').open`, 'the test files');
+    await until(`!document.getElementById('more-sheet').open`, 'the test files');
     browser.down = true;
     const [, again, withFiles] = await files();
     check('test files are on the card, also without a connection', again === menu && withFiles !== without); await shot('real-offline-extras');
@@ -120,7 +121,7 @@ try {
     console.log(`list: a first visit downloads ${(browser.sent / 1e6).toFixed(1)} MB`);
     check('a first visit stays under 10 MB', browser.sent < 10e6, browser.sent);
     await tap('#open-picker'); await sleep(200); await shot('real-list');
-    await js(`document.querySelector('#list-release a.full').click()`);
+    await js(`document.getElementById('keep-full').click()`); await tap('#list-release a');
     check('everything can be had too', await js(`location.search.includes('full')`));
     await boot(); await home(); await shot('real-full');
     check('the full build boots', await js(`document.getElementById('start').hidden`));
@@ -131,19 +132,19 @@ try {
     await boot();
     const welcome = await picture();
     await home(); await press('down');
-    await tap('.combos .key:nth-child(1)'); await sleep(5000);
+    await home(); await sleep(5000);
     await tap('#pause'); await sleep(500);
     const kept = await pieces();
     check(`the card is kept: ${kept} pieces`, kept > 0);
     await go('?player=yp3'); await boot(); await shot('real-kept');
     check('after a reload the welcome screen is not back', await picture() !== welcome);
     check('the build was downloaded once', downloads() === 1, downloads());
-    await tap('#open-picker'); await sleep(200); await shot('real-picker');
+    await tap('#open-more'); await sleep(200); await shot('real-picker');
     await js(`document.getElementById('reset-card').scrollIntoView()`); await shot('real-picker-reset');
     await js(`document.getElementById('reset-card').click()`);
-    check('Reset asks first', await js(`document.getElementById('picker').open`) && await pieces() === kept);
+    check('Reset asks first', await js(`document.getElementById('more-sheet').open`) && await pieces() === kept);
     await js(`document.getElementById('reset-card').click()`);
-    await until(`!document.getElementById('picker').open`, 'the card reset');
+    await until(`!document.getElementById('more-sheet').open`, 'the card reset');
     check('Reset erases it', await pieces() === 0);
     await boot();
     check('then it starts like new', await picture() === welcome);

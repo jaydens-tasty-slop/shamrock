@@ -70,7 +70,7 @@ try {
     };
   }, [TOP, H - 8]);
   await page.goto(server.base + '?player=' + player);
-  await page.waitForFunction(() => self.crossOriginIsolated && document.getElementById('build-sub').textContent.includes('Rockbox'), null, { timeout: 30000 });
+  await page.waitForFunction(() => self.crossOriginIsolated && !document.body.classList.contains('loading'), null, { timeout: 30000 });
   const r = await page.evaluate(() => { const { left, top, width, height } = document.getElementById('screen').getBoundingClientRect(); return { left, top, width, height }; });
   const k = r.width / W, on = (x, y) => [r.left + (x + .5) * k, r.top + (y + .5) * k];
   await page.touchscreen.tap(...on(120, 160));
