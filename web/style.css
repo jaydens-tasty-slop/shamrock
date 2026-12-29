@@ -50,7 +50,7 @@ header svg { width: 24px; height: 24px; fill: currentColor; }
 #bezel { position: relative; background: #000; line-height: 0; box-shadow: 0 0 0 3px #000; border-radius: 2px; }
 /* A touch player's front is glass: room around the screen for swipes from its
    edges to start in, with a grip where they do. */
-.touch #stage { background: #060807; box-shadow: 0 -1px 0 #ffffff14, 0 1px 0 #ffffff14; padding: 27px 5px; }
+.touch #stage { background: #060807; box-shadow: 0 -1px 0 #ffffff14, 0 1px 0 #ffffff14; padding: 29px 5px; }
 .touch #bezel { box-shadow: 0 0 0 1px #ffffff1c; }
 .edge { display: none; position: absolute; pointer-events: none; border-radius: 2px; background: #5d6b63; }
 .touch .edge { display: block; }
@@ -80,7 +80,7 @@ progress { width: 70%; accent-color: var(--accent); }
 /* One row, so that the screen has the height */
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; padding: 0 8px; }
 .row .side { display: contents; }
-.row .key { min-height: 60px; }
+.row .key { min-height: 56px; }
 .pad { position: relative; border-radius: 50%; background: #ffffff14; border: 1px solid #ffffff26; touch-action: none; overflow: hidden; box-shadow: 0 1px 3px #0006; }
 .pad i { position: absolute; width: 24%; height: 24%; font-style: normal; font-size: 1.25rem; display: grid; place-items: center; border-radius: 50%; pointer-events: none; white-space: nowrap; }
 .pad .up { top: 3%; left: 38%; } .pad .downkey { bottom: 3%; left: 38%; }
