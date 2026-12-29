@@ -109,6 +109,15 @@ def games(args: argparse.Namespace, folder: Path) -> bool:
                 two.Player.__init__(self, str(player.number), player.name == "ts28", args.out)
                 self.player, self.next, self.shots = player, 1, 0
 
+            def keys(self, script: str) -> None:
+                """Its caller has keys. On a touch panel: the name that was found,
+                Start in the room, and in Pong the bat"""
+                if self.touch and script == "S":
+                    script = "@120:78" if not self.has("mp: state 3") else "@120:297"
+                elif self.touch and script[:2] in ("L ", "R "):
+                    script = "@60:290>200:290"
+                super().keys(script)
+
             def shell(self, line: str, timeout: float = 30) -> str:
                 reply = self.player.shell(line, timeout)
                 if line.startswith("keys"):

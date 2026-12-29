@@ -91,8 +91,8 @@ class Player:
         for _ in range(int(seconds * 100)):
             self.all.run(10)
             reply = serial.read_bytes()[old:].decode(errors="replace")
-            last = reply.rstrip("\r\n").rpartition("\n")[2]
-            if reply.endswith("\n") and (last == "ok" or last.startswith("err")):
+            whole = reply[:reply.rfind("\n") + 1].splitlines()
+            if any(x in ("ok", "err") or x.startswith("err ") for x in whole):
                 return reply
         raise RuntimeError(f"player {self.number}: no answer to `{line}`")
 
