@@ -2,6 +2,7 @@ import { PLAYERS } from './players.js';
 import { goOffline, outdated } from './offline.js';
 import { take, shelf } from './shelf.js';
 import { asBuild, extrasOn, setUpKeeping, showKeeping, withKept } from './keep.js';
+import { openBuilds, openPlayers, setUpPicker, shortName } from './picker.js';
 import { realScale, setUpRealSize } from './real-size.js';
 import { openSpeedTest } from './speed-test.js';
 import { CardKeeper, cardName, loadCard } from './card.js';
@@ -11,6 +12,7 @@ const params = new URLSearchParams(location.search);
 // ?embed: the player and its keys alone, for a frame in another page.
 const EMBED = params.has('embed');
 document.body.classList.toggle('embed', EMBED);
+document.body.classList.toggle('layout-b', params.get('layout') === 'b');       // TODO(cleanup): to compare
 // A page of tools/demos.py: one plugin of a release, and nothing that is kept here is touched.
 const DEMO = JSON.parse(document.documentElement.dataset.demo ?? 'null');
 document.body.classList.toggle('demo', !!DEMO);
@@ -31,27 +33,20 @@ let emu = null, keeper = null, starting = false, paused = false;
 
 // Whole-number scaling in the display's own pixels: each player pixel is k
 // device pixels square, so an iPhone (3 per CSS pixel) gets more sizes to
-// choose from than 1x, 2x, 3x.
+// choose from than 1x, 2x, 3x. The room is the stage's: "measuring" has it take
+// all it can get, and after that it is as large as style.css wants it.
 function fitScreen() {
-  $('size-note').hidden = true;
   const { width, height, inches } = PLAYERS[current.playerId].screen, dpr = window.devicePixelRatio || 1;
-  const player = $('player'), box = player.getBoundingClientRect(), css = getComputedStyle(player);
-  const desktop = matchMedia('(min-width: 700px) and (min-height: 600px)').matches;
-  const row = css.flexDirection === 'row', controls = $('controls').getBoundingClientRect();
-  const beside = row ? controls.width + 28 : 0, below = row ? 0 : controls.height;
-  const strips = PLAYERS[current.playerId].touch;     // room for swipes to start in, style.css
-  let w, h;
-  if (desktop) {
-    w = innerWidth - 80 - beside;
-    h = innerHeight - below - document.querySelector('header').offsetHeight -
-        $('help').offsetHeight - $('demo').offsetHeight - (row ? 76 : 98);          // the body's padding, the gap, the help's margin
-  } else {
-    w = box.width - 8 - beside;
-    h = box.height - (row ? 16 : below + (strips ? 68 : 24));
-  }
+  const stage = $('stage');
+  canvas.style.width = canvas.style.height = '0';
+  document.body.classList.add('measuring');
+  const css = getComputedStyle(stage), box = stage.getBoundingClientRect();
+  const w = box.width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+  const h = box.height - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+  document.body.classList.remove('measuring');
   const real = EMBED || DEMO ? 0 : realScale({ width, height, inches }) * dpr, room = Math.min(w * dpr / width, h * dpr / height);
   $('size-note').hidden = real <= room;
-  const k = real && real <= room ? real : Math.max(1, Math.floor(room));
+  const k = real && real <= room ? real : Math.max(1, Math.floor(room + .001));
   canvas.classList.toggle('smooth', !Number.isInteger(k));
   canvas.style.width = `${width * k / dpr}px`;
   canvas.style.height = `${height * k / dpr}px`;
@@ -99,25 +94,40 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
-for (const id of ['speed-test', 'picker-speed-test']) $(id).addEventListener('click', async () => {
-  setPaused(true);
-  $('picker').close();
+$('speed-test').addEventListener('click', async () => {
   const { speedTest } = await import(EMULATOR);
   openSpeedTest(speedTest);
+  $('more-sheet').close();
 });
-// The speed takes the place of the test's button while a player runs.
-const showRunning = on => { $('pause').hidden = !on; $('speed-test').hidden = on; document.body.classList.toggle('on', on); };
+
+// The pause button keeps its place while there is something to pause.
+function showRunning() {
+  $('pause').hidden = !emu;
+  $('pause').classList.toggle('paused', paused);
+  $('pause').setAttribute('aria-label', paused ? 'Go on' : 'Pause');
+  document.body.classList.toggle('on', !!emu && !paused);
+  if (!emu || paused) { $('speed').textContent = ''; $('slow').hidden = true; behind = 0; }
+}
 
 // ---- Speed -----------------------------------------------------------------
 
-let mark = null;
+const SPEED = 'shamrock-show-speed';
+try { $('show-speed').checked = localStorage.getItem(SPEED) === 'on'; } catch { /* off */ }
+$('show-speed').addEventListener('change', () => {
+  try { localStorage.setItem(SPEED, $('show-speed').checked ? 'on' : 'off'); } catch { /* for this visit */ }
+});
+// A device that can't keep up for this long is told of, and until it has kept up for as long
+const BEHIND = 4;               // seconds
+let mark = null, behind = 0;    // from -BEHIND, keeping up, to BEHIND
 setInterval(() => {
   if (!emu || paused) { mark = null; return; }
   const s = emu.stats(), t = performance.now();
   if (mark && t > mark.t) {
     const dt = t - mark.t, mips = (s.instructions - mark.instructions) / dt / 1000;
     const real = 100 * (s.guestMs - mark.guestMs) / dt;
-    $('speed').textContent = `${mips.toFixed(0)} M instr/s\n${real.toFixed(0)}% speed${s.percent < 100 ? ` · CPU ${s.percent}%` : ''} · ${Math.round(shown * 1000 / dt)} fps`;
+    behind = s.percent < 100 || real < 90 ? Math.min(BEHIND, Math.max(0, behind) + 1) : Math.max(-BEHIND, Math.min(0, behind) - 1);
+    if (Math.abs(behind) === BEHIND) $('slow').hidden = behind < 0;
+    $('speed').textContent = $('show-speed').checked ? `${mips.toFixed(0)} M instr/s · ${real.toFixed(0)}% speed${s.percent < 100 ? ` · CPU ${s.percent}%` : ''} · ${Math.round(shown * 1000 / dt)} fps` : '';
   }
   mark = { t, ...s };
   shown = 0;
@@ -244,40 +254,40 @@ function button(label, { key, title } = {}) {
   return b;
 }
 
+// The ring with its other keys left and right of it, or a touch player's keys
 function buildControls(p) {
-  const box = $('controls');
-  box.replaceChildren();
-  const keys = (list, cls) => {
-    const grid = document.createElement('div'); grid.className = cls;
-    for (const k of list) {
-      const b = button(k.label, { key: k.key, title: k.name });
-      press(b, () => [k.key]);
-      grid.append(b);
-    }
-    box.append(grid);
-  };
-  if (p.above) keys(p.above, 'above');
-  if (p.pad) {
-    const row = document.createElement('div'); row.className = 'pad-row';
-    const pad = document.createElement('div'); pad.className = 'pad';
-    pad.setAttribute('role', 'group'); pad.setAttribute('aria-label', 'Direction pad; use the arrow keys and Enter');
-    for (const [name, cls, key] of [['up', 'up', 'up'], ['down', 'downkey', 'down'], ['left', 'left', 'left'], ['right', 'right', 'right'], ['center', 'center', 'select']]) {
-      const i = document.createElement('i'); i.className = cls; i.dataset.key = key; i.textContent = p.pad[name] + '\uFE0E'; pad.append(i);
-    }
-    press(pad, e => padKeys(pad, e));
-    row.append(pad);
-    if (p.combos) {
-      const col = document.createElement('div'); col.className = 'combos';
-      for (const c of p.combos) {
-        const b = button(c.label, { title: `${c.label}: ${c.hint}` });
-        press(b, () => c.keys);
-        col.append(b);
-      }
-      row.append(col);
-    }
-    box.append(row);
+  const box = $('controls'), sides = { left: document.createElement('div'), right: document.createElement('div') };
+  for (const [name, side] of Object.entries(sides)) side.className = `side ${name}`;
+  for (const k of [...p.above ?? [], ...p.keys ?? []]) {
+    const b = button(k.label, { key: k.key, title: k.name });
+    press(b, () => [k.key]);
+    sides[k.side].append(b);
   }
-  if (p.keys) keys(p.keys, 'keys');
+  for (const c of p.combos ?? []) {
+    const b = button(c.label, { title: `${c.label}: ${c.hint}` });
+    press(b, () => c.keys);
+    sides[c.side].append(b);
+  }
+  box.className = p.pad ? 'ring' : 'row';
+  box.replaceChildren(sides.left, sides.right);
+  if (!p.pad) return;
+  const pad = document.createElement('div'); pad.className = 'pad';
+  pad.setAttribute('role', 'group'); pad.setAttribute('aria-label', 'Direction pad; use the arrow keys and Enter');
+  for (const [name, cls, key] of [['up', 'up', 'up'], ['down', 'downkey', 'down'], ['left', 'left', 'left'], ['right', 'right', 'right'], ['center', 'center', 'select']]) {
+    const i = document.createElement('i'); i.className = cls; i.dataset.key = key; i.textContent = p.pad[name] + '\uFE0E'; pad.append(i);
+  }
+  press(pad, e => padKeys(pad, e));
+  sides.left.after(pad);
+}
+
+function showHelp(p) {
+  const list = document.createElement('dl');
+  for (const [keys, what] of p.help) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd'), kbd = document.createElement('kbd');
+    kbd.textContent = keys; dt.append(kbd); dd.textContent = what;
+    list.append(dt, dd);
+  }
+  $('help').replaceChildren(list);
 }
 
 const typing = e => document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey;
@@ -333,7 +343,7 @@ const DEPTH = 24;
 const EDGE_REST = 24;           // ms on the edge first: a player looks at its panel every 12 to 20 ms
 const CATCH_UP = 16;            // ms from there to where the finger is by now
 const POINTS_EVERY = 8;         // ms, for a quick swipe with few events
-const player = $('player'), outside = new Map();       // pointerId -> { last, from: where it came onto the picture }
+const player = $('player'), around = e => e.target === player || e.target === $('stage'), outside = new Map();       // pointerId -> { last, from: where it came onto the picture }
 const place = e => ({ clientX: e.clientX, clientY: e.clientY, timeStamp: e.timeStamp });
 const between = (a, b, f) => ({ clientX: a.clientX + (b.clientX - a.clientX) * f,
   clientY: a.clientY + (b.clientY - a.clientY) * f, timeStamp: a.timeStamp + (b.timeStamp - a.timeStamp) * f });
@@ -369,7 +379,7 @@ function along(id, e) {
   }
 }
 player.addEventListener('pointerdown', e => {
-  if (e.target !== player || !touchable(e)) return;
+  if (!around(e) || !touchable(e)) return;
   e.preventDefault();
   player.setPointerCapture(e.pointerId);
   outside.set(e.pointerId, { last: place(e) });
@@ -387,7 +397,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     if (t) { touches.delete(e.pointerId); touchUp(t, e.timeStamp); }
   });
 // or Safari takes a drag from the page's side for its own Back
-player.addEventListener('touchstart', e => { if (e.target === player && e.cancelable) e.preventDefault(); }, { passive: false });
+player.addEventListener('touchstart', e => { if (around(e) && e.cancelable) e.preventDefault(); }, { passive: false });
 
 // Safari ignores maximum-scale and some of touch-action: stop its pinch,
 // double-tap zoom and rubber-banding by hand. The picker still scrolls.
@@ -397,9 +407,11 @@ document.addEventListener('contextmenu', e => { if (!e.target.closest?.('dialog'
 
 // ---- Starting and stopping -------------------------------------------------
 
-function overlay(title, sub = '', { error = false, progress = null } = {}) {
+function overlay(title, sub = '', { error = false, progress = null, go = false } = {}) {
   $('start').hidden = title === null;
   $('start').classList.toggle('error', error);
+  $('start').classList.toggle('go', go);           // a tap plays
+  $('start').classList.toggle('over', !!emu);       // the picture stays in sight
   $('start-title').textContent = title ?? '';
   $('start-sub').textContent = sub;
   $('progress').hidden = progress === null;
@@ -466,7 +478,7 @@ async function start() {
       if (emu !== e) { k.stop({ keep: false }); return; }     // it was stopped meanwhile
       keeper = k;
     }
-    showRunning(true);
+    showRunning();
     overlay(null);
     if (document.hidden) setPaused(true);
   } catch (err) {
@@ -506,8 +518,8 @@ function note(text) {
 function ended(reason) {
   releaseAll();
   stopPlayer();
-  showRunning(false); $('speed').textContent = '';
-  overlay('The player stopped', `${reason}. Tap to start it again.`);
+  showRunning();
+  overlay('The player stopped', `${reason}. Tap to start it again.`, { go: true });
 }
 
 function setPaused(on) {
@@ -517,8 +529,8 @@ function setPaused(on) {
   on ? emu.pause() : emu.resume();
   if (on) keeper?.save();
   node?.port.postMessage({ flush: true });
-  showRunning(!on);
-  if (on) { $('speed').textContent = ''; overlay('Paused', 'Tap to go on'); } else overlay(null);
+  showRunning();
+  if (on) { overlay('Paused', 'Tap to go on', { go: true }); } else overlay(null);
 }
 
 // ---- A demo ----------------------------------------------------------------
@@ -547,7 +559,7 @@ $('demo-restart').addEventListener('click', () => {
 function ready() {
   const p = PLAYERS[current.playerId];
   const size = current.build ? `, ${MB(packageOf(current).size)} MB` : '';
-  overlay('Tap to start', `${DEMO ? `${DEMO.title} on the ` : ''}${p.title}, with sound${size}`);
+  overlay('Tap to start', `${DEMO ? `${DEMO.title} on the ` : ''}${p.title}, with sound${size}`, { go: true });
 }
 
 // ---- Picking a build -------------------------------------------------------
@@ -575,88 +587,54 @@ function choose(next, { push = true } = {}) {
   if (b && push) try { localStorage.setItem(LAST, linkTo(b, next.playerId, next.full)); } catch { /* for this visit */ }
   if (next.file && push) history.replaceState(null, '', location.pathname + (params.has('fake') ? '?fake' : ''));
   $('build-name').textContent = p.title;
-  $('build-sub').textContent = b ? `${b.date} · ${b.title}` : next.file ? next.file.name : 'Pick a build';
-  $('help').textContent = p.help;
-  const device = p.name ?? p.title;
-  $('size-note').textContent = `Not the real size: the ${device}'s screen doesn't fit here.`;
-  $('real-inches').textContent = `The ${device}'s is ${p.screen.inches} inches, corner to corner${p.screen.guess ? ', a guess' : ''}.`;
-  showRunning(false); $('speed').textContent = '';
+  $('build-sub').textContent = b ? shortName(b, next.playerId) : next.file ? next.file.name : 'Pick a build';
+  $('open-players').setAttribute('aria-label', `Player: ${p.title}`);
+  $('open-picker').setAttribute('aria-label', b || next.file ? `Build: ${$('build-sub').textContent}` : 'Pick a build');
+  showHelp(p);
+  if (b) $(next.full ? 'keep-full' : 'keep-quick').checked = true;
+  $('size-note').textContent = `Not the real size: the ${p.title}'s screen doesn't fit`;
+  $('real-inches').textContent = `As large as on the ${p.title}: ${p.screen.inches} inches corner to corner${p.screen.guess ? ', a guess' : ''}.`;
+  showRunning();
   document.body.style.setProperty('--body', p.body.color);
   document.body.style.setProperty('--edge', p.body.edge);
   document.body.style.setProperty('--radius', p.body.radius + 'px');
   canvas.width = p.screen.width; canvas.height = p.screen.height; canvas.style.opacity = '';
   image = null; cornerRadius = 0;
+  document.body.classList.remove('loading');
   buildControls(p);
   $('player').classList.toggle('touch', p.touch);
   fitScreen();
   b || next.file ? ready() : overlay('Pick a build', `None listed for the ${p.title} yet`);
-  renderPicker();
   showKeeping();
 }
 
-// A dev build's place in the source
-const madeFrom = b => `${b.branch} ${b.commit.slice(0, 10)}`;
+// ---- The sheets ------------------------------------------------------------
 
-function buildLink(build, playerId, full, title, detail) {
-  const a = document.createElement('a'), t = document.createElement('b'), s = document.createElement('small');
-  a.href = linkTo(build, playerId, full);
-  if (build === current.build && full === !!current.full) a.setAttribute('aria-current', 'true');
-  if (full) a.className = 'full';
-  t.textContent = title; s.textContent = detail;
-  a.append(t, s);
-  a.addEventListener('click', e => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-    e.preventDefault(); choose({ playerId, build, full }); $('picker').close();
+// A sheet holds the player while it is open; if it ran, it goes on after that.
+let goOn = null;
+function openSheet(show) {
+  if (emu && !paused) goOn = emu;
+  setPaused(true);
+  show();
+}
+for (const d of document.querySelectorAll('dialog.sheet')) {
+  d.addEventListener('close', () => {
+    if (document.querySelector('dialog[open]')) return;         // another one took over
+    if (goOn && goOn === emu && !document.hidden) { unlockAudio(); setPaused(false); }
+    goOn = null;
   });
-  return a;
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('.close')) d.close(); });
 }
-
-function renderPicker() {
-  const id = current.playerId;
-  $('players').querySelectorAll('label').forEach(l => l.remove());
-  for (const [pid, p] of Object.entries(PLAYERS)) {
-    if (p.status && pid !== id && !builds.some(b => b.files[pid])) continue;       // nothing of it to show yet
-    const label = document.createElement('label'), input = document.createElement('input');
-    input.type = 'radio'; input.name = 'player'; input.value = pid; input.checked = pid === id;
-    input.addEventListener('change', () => {
-      const same = current.build?.files[pid] ? current.build : builds.find(b => b.files[pid]);
-      choose({ playerId: pid, build: same });
-      $('players').querySelector(':checked').focus();
-    });
-    label.append(input, p.title);
-    $('players').append(label);
-  }
-  const { title, status } = PLAYERS[id];
-  $('player-status').hidden = !status;
-  $('player-status').textContent = `${title}: ${status}.`;
-  for (const kind of ['release', 'dev']) {
-    const list = $('list-' + kind), rows = builds.filter(b => b.kind === kind && b.files[id]);
-    list.replaceChildren(...rows.map(b => {
-      const li = document.createElement('li'), f = b.files[id];
-      li.append(buildLink(b, id, false, b.commit ? madeFrom(b) : b.title, `${b.date} · ${MB(f.size)} MB`));
-      if (b.source && /^https:/.test(b.source)) {
-        const src = document.createElement('a');
-        src.className = 'src'; src.href = b.source; src.textContent = 'Source'; src.target = '_blank'; src.rel = 'noopener';
-        li.append(src);
-      }
-      if (f.full) li.append(buildLink(b, id, true, 'With everything', `${kind === 'dev' ? 'Game music too' : 'All fonts and game music'} · ${MB(f.full.size)} MB`));
-      return li;
-    }));
-    if (!rows.length) {
-      const li = document.createElement('li'); li.className = 'none'; li.textContent = `None for the ${PLAYERS[id].title} yet`;
-      list.append(li);
-    }
-  }
-}
-
-$('open-picker').addEventListener('click', () => { setPaused(true); askReset(false); showKeeping(); $('picker').showModal(); });
+$('open-players').addEventListener('click', () => openSheet(openPlayers));
+$('open-picker').addEventListener('click', () => openSheet(openBuilds));
+$('open-more').addEventListener('click', () => openSheet(() => { askReset(false); showKeeping(); $('more-sheet').showModal(); }));
 
 // Asks once more on the button itself: resetting can't be undone.
 let resetAsked = false;
 function askReset(asked) {
   resetAsked = asked;
   $('reset-card').disabled = !keeper?.release;     // not another tab's card
-  $('reset-card').textContent = asked ? 'Tap again to erase your changes' : 'Reset the card';
+  $('reset-card').textContent = asked ? 'Erase it all?' : 'Reset';
 }
 $('reset-card').addEventListener('click', async () => {
   if (!resetAsked) { askReset(true); return; }
@@ -669,10 +647,8 @@ $('reset-card').addEventListener('click', async () => {
   if (current !== same) return;
   choose({ ...same });
   if (failed) note("The card couldn't be reset.");
-  $('picker').close();
+  $('more-sheet').close();
 });
-$('close-picker').addEventListener('click', () => $('picker').close());
-$('picker').addEventListener('click', e => { if (e.target === $('picker')) $('picker').close(); });
 $('file').addEventListener('change', async e => {
   const f = e.target.files[0];
   e.target.value = '';
@@ -681,8 +657,9 @@ $('file').addEventListener('change', async e => {
   choose({ playerId: current.playerId, file: { name: f.name, bytes } });
   $('picker').close();
 });
-$('start').addEventListener('click', () => gone ? window.open(fullPage(), '_blank', 'noopener') : current?.build || current?.file ? start() : $('picker').showModal());
-$('pause').addEventListener('click', () => setPaused(true));
+$('start').addEventListener('click', () => gone ? window.open(fullPage(), '_blank', 'noopener') : current?.build || current?.file ? start() : openBuilds());
+$('pause').addEventListener('click', () => paused ? start() : setPaused(true));
+$('card-note').addEventListener('click', () => note(''));
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 addEventListener('blur', releaseAll);
 addEventListener('pagehide', () => setPaused(true));
@@ -716,9 +693,10 @@ try {
 const kept = (await shelf()).filter(e => e.keep && e.whole && e.playerId);
 builds = withKept(builds, kept);
 if (builds.length) listError = '';
+const play = (build, playerId, full) => { choose({ playerId, build, full }); $('more-sheet').close(); };
 setUpKeeping({ list: LIST, builds: () => builds, current: () => current, extras: () => extras,
-  restart: () => { choose({ ...current }, { push: false }); $('picker').close(); },
-  play: (build, playerId, full) => { choose({ playerId, build, full }); $('picker').close(); } });
+  restart: () => { choose({ ...current }, { push: false }); $('more-sheet').close(); }, play });
+setUpPicker({ builds: () => builds, current: () => current, link: linkTo, play });
 
 // A start without an address of its own goes on with the last build.
 let last = '';

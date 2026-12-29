@@ -14,69 +14,75 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="loading">
 <header>
-  <button id="open-picker" type="button" aria-haspopup="dialog"><span id="build-name">Shamrock</span><small id="build-sub">Pick a build</small></button>
-  <button id="speed-test" type="button">Speed test</button>
-  <output id="speed" aria-live="off"></output>
-  <button id="pause" type="button" hidden aria-label="Pause">⏸</button>
+  <button id="open-players" type="button" aria-haspopup="dialog"><span id="build-name">Shamrock</span></button>
+  <button id="open-picker" type="button" aria-haspopup="dialog"><span id="build-sub">Pick a build</span></button>
+  <p id="status"><output id="speed" aria-live="off"></output><span id="slow" role="status" hidden>Slower than the player: this device can't keep up</span><span id="size-note" hidden></span></p>
+  <button id="pause" type="button" hidden aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/><path class="play" d="M8 5l11 7-11 7z"/></svg></button>
+  <button id="open-more" type="button" aria-haspopup="dialog" aria-label="More"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a2 2 0 110 4 2 2 0 010-4zM12 10a2 2 0 110 4 2 2 0 010-4zM19 10a2 2 0 110 4 2 2 0 010-4z"/></svg></button>
 </header>
-<p id="card-note" hidden></p>
-<p id="size-note" hidden></p>
+<button id="card-note" type="button" hidden></button>
 <main id="player">
-  <div id="bezel">
+  <div id="stage">
     <i class="edge top"></i><i class="edge bottom"></i><i class="edge left"></i>
-    <canvas id="screen"></canvas>
-    <button id="start" type="button"><b id="start-title">Tap to start</b><span id="start-sub"></span><progress id="progress" max="1" hidden></progress></button>
+    <div id="bezel">
+      <canvas id="screen"></canvas>
+      <button id="start" type="button"><b id="start-title">Tap to start</b><span id="start-sub"></span><progress id="progress" max="1" hidden></progress></button>
+    </div>
   </div>
   <div id="controls"></div>
 </main>
-<p id="help"></p>
+<aside id="help" aria-label="Keyboard"></aside>
 <section id="demo" aria-label="Demo" hidden>
   <p><b id="demo-title"></b> <span id="demo-keys"></span></p>
   <button id="demo-restart" type="button">Restart</button>
   <a id="demo-full" target="_blank" rel="noopener">Open the full emulator</a>
 </section>
 
-<dialog id="picker" aria-labelledby="picker-title">
-  <div class="sheet-head"><h1 id="picker-title">Pick a build</h1><button type="button" id="close-picker" aria-label="Close">✕</button></div>
-  <fieldset id="players"><legend>Player</legend></fieldset>
-  <p id="player-status" class="fine" hidden></p>
-  <h2>Releases</h2><ul id="list-release"></ul>
-  <h2>Dev builds</h2><p class="warn">Emulator only, don't flash these.</p><ul id="list-dev"></ul>
+<dialog id="player-sheet" class="sheet" aria-labelledby="players-title">
+  <div class="sheet-head"><h1 id="players-title" tabindex="-1" autofocus>Players</h1><button type="button" class="close" aria-label="Close">✕</button></div>
+  <ul id="players"></ul>
+</dialog>
+
+<dialog id="picker" class="sheet" aria-labelledby="picker-title">
+  <div class="sheet-head"><h1 id="picker-title" tabindex="-1" autofocus>Builds</h1><button type="button" id="close-picker" class="close" aria-label="Close">✕</button></div>
+  <fieldset id="copy"><legend>How much of a build to download</legend>
+    <label><input type="radio" name="copy" id="keep-quick" checked><b>Quick copy</b><small>Starts sooner</small></label>
+    <label><input type="radio" name="copy" id="keep-full"><b>Everything</b><small>Game music too</small></label>
+  </fieldset>
+  <p id="row-note" class="warn" role="status" hidden></p>
+  <section id="releases"><h2>Release</h2><ul id="list-release"></ul><details><summary></summary><ul id="old-release"></ul></details></section>
+  <section id="devs"><h2>Dev builds</h2><p class="warn">Emulator only, don't flash these.</p><ul id="list-dev"></ul><details><summary></summary><ul id="old-dev"></ul></details></section>
+  <section><h2>Your own</h2>
+    <label class="file">Open a file<input id="file" type="file"></label>
+    <p class="fine">It stays on this device.</p></section>
+</dialog>
+
+<dialog id="more-sheet" class="sheet" aria-labelledby="more-title">
+  <div class="sheet-head"><h1 id="more-title" tabindex="-1" autofocus>More</h1><button type="button" class="close" aria-label="Close">✕</button></div>
   <section id="keeping" aria-labelledby="keep-title">
-    <h2 id="keep-title">Without a connection</h2>
-    <p id="install-first" class="warn" hidden>On an iPhone, first add this page to the Home Screen: Share, then Add to Home Screen. Open it from there and keep the builds there: it doesn't share what Safari keeps.</p>
-    <label class="switch"><input type="checkbox" id="keep-full"> With everything, not the quick copy</label>
-    <button type="button" id="keep-one" class="wide-button"></button>
-    <button type="button" id="keep-all" class="wide-button"></button>
-    <div id="extras" hidden>
-      <button type="button" id="extras-add" class="wide-button"></button>
-      <p class="fine">Music in nine formats, with covers, and books for Reader. <a id="extras-credits" target="_blank" rel="noopener">Credits and licences</a>. The player starts again with a card that has them; its settings are kept apart from those of the card without. <button type="button" id="extras-remove">Take them off and delete</button></p>
-    </div>
-    <div id="keep-progress" hidden><p id="keep-what"></p><progress id="keep-bar" max="1"></progress><button type="button" id="keep-stop" class="wide-button">Stop</button></div>
+    <h2 id="keep-title">Offline</h2>
+    <p id="install-first" class="warn" hidden>First add this page to the Home Screen (Share, Add to Home Screen) and keep builds there: it doesn't share what Safari keeps.</p>
+    <div class="item"><span><b>Every player's newest build</b><small id="keep-all-what"></small></span><button type="button" id="keep-all">Keep</button></div>
+    <div class="item" id="extras" hidden><span><b>Test music and books</b><small id="extras-what"></small></span><button type="button" id="extras-add">Add</button><button type="button" id="extras-remove">Delete</button></div>
+    <div id="keep-progress" hidden><p id="keep-what"></p><progress id="keep-bar" max="1"></progress><button type="button" id="keep-stop">Stop</button></div>
     <p id="keep-note" class="warn" role="status" hidden></p>
-    <ul id="kept"></ul>
+    <details id="kept-all"><summary id="kept-what"></summary><ul id="kept"></ul></details>
     <p id="keep-room" class="fine"></p>
   </section>
-  <h2>Your own</h2>
-  <label class="file">Open a file<input id="file" type="file"></label>
-  <p class="fine">It stays on this device.</p>
-  <h2>The player's card</h2>
-  <p class="fine">Settings, scores and saved places are kept in this browser, separately for each build.</p>
-  <button type="button" id="reset-card" class="wide-button">Reset the card</button>
-  <h2>The screen</h2>
-  <label class="switch"><input type="checkbox" id="real-size"> Real size, as large as on the player</label>
-  <p id="real-inches" class="fine"></p>
-  <p id="real-mini" class="fine" hidden>On an iPhone 12 or 13 mini it comes out a little small: Adjust puts that right.</p>
-  <button type="button" id="real-adjust" class="wide-button" hidden>Adjust with a bank card</button>
-  <div id="glass" hidden>
-    <label class="switch"><input type="checkbox" id="corners"> Round corners, as on the player</label>
-    <p class="fine">Off shows the whole picture, also what the player's glass hides.</p>
-  </div>
-  <h2>This device</h2>
-  <button type="button" id="picker-speed-test" class="wide-button">Speed test</button>
-  <p class="fine">Shamrock is unofficial and isn't part of the Rockbox project. GPL-2.0-or-later, derived in part from other emulators: <a href="https://github.com/jaydens-tasty-slop/shamrock/blob/main/THIRD-PARTY.md" target="_blank" rel="noopener">credits</a>, <a href="https://github.com/jaydens-tasty-slop/shamrock" target="_blank" rel="noopener">source</a>.</p>
+  <section><h2>The card</h2>
+    <div class="item"><span><b>Settings, scores and saved places</b><small>Each build has its own.</small></span><button type="button" id="reset-card">Reset</button></div></section>
+  <section><h2>Screen</h2>
+    <label class="item"><span><b>Real size</b><small id="real-inches"></small></span><input type="checkbox" role="switch" id="real-size"></label>
+    <p id="real-mini" class="fine" hidden>On an iPhone 12 or 13 mini it comes out a little small: Adjust puts that right.</p>
+    <button type="button" id="real-adjust" class="wide-button" hidden>Adjust with a bank card</button>
+    <label class="item" id="glass" hidden><span><b>Round corners</b><small>Off shows what the player's glass hides.</small></span><input type="checkbox" role="switch" id="corners"></label></section>
+  <section><h2>Speed</h2>
+    <label class="item"><span><b>Show speed</b></span><input type="checkbox" role="switch" id="show-speed"></label>
+    <div class="item"><span><b>Is this device fast enough?</b></span><button type="button" id="speed-test">Test</button></div></section>
+  <section><h2>About</h2>
+    <p class="fine">Shamrock is unofficial and isn't part of the Rockbox project. GPL-2.0-or-later, derived in part from other emulators: <a href="https://github.com/jaydens-tasty-slop/shamrock/blob/main/THIRD-PARTY.md" target="_blank" rel="noopener">credits</a>, <a href="https://github.com/jaydens-tasty-slop/shamrock" target="_blank" rel="noopener">source</a>.<span> The test music has <a id="extras-credits" target="_blank" rel="noopener">credits of its own</a>.</span></p></section>
 </dialog>
 <dialog id="card-dialog" aria-labelledby="card-title">
   <div id="card-area"><div id="card-outline"></div></div>
@@ -89,8 +95,8 @@
     <button type="button" class="wide-button" data-answer="">Cancel</button>
   </div>
 </dialog>
-<dialog id="speed-dialog" aria-labelledby="speed-title">
-  <div class="sheet-head"><h1 id="speed-title">Shamrock speed test</h1><button type="button" id="close-speed" aria-label="Close">✕</button></div>
+<dialog id="speed-dialog" class="sheet" aria-labelledby="speed-title">
+  <div class="sheet-head"><h1 id="speed-title" tabindex="-1" autofocus>Shamrock speed test</h1><button type="button" id="close-speed" class="close" aria-label="Close">✕</button></div>
   <p id="speed-verdict" role="status"></p>
   <div id="speed-rows"></div>
   <p class="fine">Million instructions a second. The goal, the line in the middle, is 56.</p>
