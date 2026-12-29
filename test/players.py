@@ -2,6 +2,7 @@
 """Several emulated players in one program, for the Bluetooth tests: they share
 the air. Of a dev build the log can be read and its shell typed into."""
 
+import hashlib
 import io
 import os
 import struct
@@ -140,7 +141,11 @@ class Players:
         for i, (name, source, more) in enumerate(who):
             elf = None
             if source.is_dir():
-                elf, source = source / "rockbox.elf", package_of(source, name, source / "shamrock.tar")
+                folder = source.resolve()
+                kept = hashlib.sha256(str(folder).encode()).hexdigest()[:12]
+                (ROOT / "build/players").mkdir(parents=True, exist_ok=True)
+                elf = folder / "rockbox.elf"
+                source = package_of(folder, name, ROOT / f"build/players/{kept}.tar")
             args += (["and"] if i else []) + [name, f"package={source}", *more]
             self.player.append(Player(self, i + 1, name, elf))
         self.passed = 0.0           # seconds, by the players' clocks
