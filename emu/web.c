@@ -2,7 +2,9 @@
 /* What the web worker calls. One player per wasm instance. */
 #include <stdlib.h>
 #include <string.h>
+#include "air.h"
 #include "bench.h"
+#include "btc.h"
 #include "panel.h"
 #include "session.h"
 
@@ -36,6 +38,7 @@ const char *EXPORT(load_add)(const char *path, const uint8_t *p, unsigned n)
 /* Is there a file or directory of that name on the card so far? */
 int EXPORT(load_has)(const char *path) { return package_has(reader, path); }
 
+void EXPORT(load_setting)(const char *line) { package_setting(reader, line); }
 /* Start with that plugin: after all other files. */
 const char *EXPORT(load_open)(const char *plugin, const char *file)
 {
@@ -144,6 +147,74 @@ unsigned EXPORT(audio_take)(void)
     unsigned n = audio_n;
     audio_n = 0;
     return n;
+}
+
+/* Bluetooth, for a player that has it. The other players are other instances: the
+ * worker takes what this one says from air_out, `air_said` bytes of messages,
+ * each behind its length and how many us it takes, 32 bits each; and hands in
+ * what the others said. */
+#define AIR_BYTES 65536u
+static struct air *air;
+static uint32_t air_buffer[AIR_BYTES / 4];
+static unsigned air_n;
+static uint64_t link_heard[256];    /* by the sender's last byte: a link's messages stay in order */
+
+static void on_air(void *ctx, const uint8_t *message, unsigned n, unsigned us)
+{
+    (void)ctx;
+    unsigned words = 2 + (n + 3) / 4;
+    if (air_n + words > AIR_BYTES / 4)
+        return;
+    air_buffer[air_n] = n;
+    air_buffer[air_n + 1] = us;
+    memcpy(air_buffer + air_n + 2, message, n);
+    air_n += words;
+}
+
+/* On the air from now on, as the player with that number (1 to 255). 0: it has no Bluetooth */
+int EXPORT(air_on)(unsigned number)
+{
+    if (!s.m->bt)
+        return 0;
+    uint8_t address[6];
+    memcpy(address, btc_address(s.m->bt), 6);
+    address[0] = number;
+    btc_set_address(s.m->bt, address);
+    air = air_new();
+    air->elsewhere = on_air;
+    return air_join(air, s.m->bt);
+}
+const uint32_t *EXPORT(air_out)(void) { return air_buffer; }
+unsigned EXPORT(air_said)(void)
+{
+    unsigned n = air_n * 4;
+    air_n = 0;
+    return n;
+}
+void EXPORT(air_in)(const uint8_t *message, unsigned n, unsigned us)
+{
+    if (n < AIR_HEADER || n > AIR_MESSAGE)
+        return;
+    uint64_t at = s.m->now + us * 1000ull, *last = &link_heard[message[1]];
+    if (message[13] | message[14]) {
+        if (at < *last)
+            at = *last;
+        *last = at;
+    }
+    air_receive(air, at, message, n);
+}
+void EXPORT(air_set)(unsigned delay_ms, unsigned loss, unsigned distance)
+{
+    air->delay_us = delay_ms * 1000;
+    air->loss = loss;
+    air->distance = distance;
+}
+/* What to show of it: 0 on, 1 links, 2 sent, 3 received, 4 repeated */
+unsigned EXPORT(air_state)(unsigned what)
+{
+    struct btc_state b = btc_state(s.m->bt);
+    const unsigned v[] = { b.on, b.links, b.sent, b.received, b.repeated };
+    return v[what % 5];
 }
 
 double EXPORT(instructions)(void) { return cpu_instructions(s.cpu); }

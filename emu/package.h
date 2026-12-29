@@ -23,6 +23,8 @@ const char *package_feed(struct package_reader *r, const uint8_t *data, size_t n
 const char *package_add(struct package_reader *r, const char *path, const uint8_t *data,
                         size_t n);
 bool package_has(struct package_reader *r, const char *path);
+/* A setting as in config.cfg ("bluetooth: on"), which the player has at each start. */
+void package_setting(struct package_reader *r, const char *line);
 /* The player starts with that plugin ("apps/clock"), or with the
  * file browser in that folder of them ("games/sgt_puzzles/"), in place of its main menu,
  * after all of the package. file: what it opens, by its path on the card, or "". */

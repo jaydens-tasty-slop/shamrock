@@ -28,14 +28,12 @@ from players import Players  # noqa: E402
 BOOT_MS = 7000
 
 
-def start(args: argparse.Namespace, folder: Path) -> Players:
-    config = folder / "config.cfg"
-    config.write_text("bluetooth: on\n")
+def start(args: argparse.Namespace) -> Players:
     who = []
     for build in (args.caller, args.answerer):
         info = (build / "rockbox-info.txt").read_text()
         who.append((next(n for n in ("ts28", "ts17") if f"Target: {n}" in info), build,
-                    [f"add=/.rockbox/config.cfg={config}"]))
+                    ["set=bluetooth: on"]))
     players = Players(*who)
     for line in args.air:
         players.command(f"air {line}")
@@ -45,8 +43,8 @@ def start(args: argparse.Namespace, folder: Path) -> Players:
     return players
 
 
-def link_test(args: argparse.Namespace, folder: Path) -> tuple[bool, list[str]]:
-    players = start(args, folder)
+def link_test(args: argparse.Namespace) -> tuple[bool, list[str]]:
+    players = start(args)
     lines, passed = [], 0
     caller, answerer = players.player
     for p in players.player:
@@ -69,10 +67,10 @@ def link_test(args: argparse.Namespace, folder: Path) -> tuple[bool, list[str]]:
     return passed == 2, lines
 
 
-def lost_test(args: argparse.Namespace, folder: Path) -> tuple[bool, list[str]]:
+def lost_test(args: argparse.Namespace) -> tuple[bool, list[str]]:
     """Out of range in the middle of a link: both sides notice, after the 5 s
     that the caller has set"""
-    players = start(args, folder)
+    players = start(args)
     for p, how in zip(reversed(players.player), ("wait", "call"), strict=True):
         p.shell(f"bt stack link {how}")
     ended: dict[int, float] = {}
@@ -91,7 +89,7 @@ def lost_test(args: argparse.Namespace, folder: Path) -> tuple[bool, list[str]]:
     return good, [f"the link ended after {ended} s"]
 
 
-def games(args: argparse.Namespace, folder: Path) -> bool:
+def games(args: argparse.Namespace) -> bool:
     path = args.rockbox / "apps/plugins/bluetooth/tests/two_players.py"
     spec = importlib.util.spec_from_file_location("two_players", path)
     assert spec and spec.loader
@@ -99,7 +97,7 @@ def games(args: argparse.Namespace, folder: Path) -> bool:
     spec.loader.exec_module(two)
     good = True
     for game in args.games:
-        players = start(args, folder)
+        players = start(args)
         # its clock is the players'
         two.time = types.SimpleNamespace(time=lambda p=players: p.passed,
                                          sleep=lambda s, p=players: p.run(s * 1000))
@@ -157,20 +155,19 @@ def main() -> int:
     args = parser.parse_args()
     good = True
     with tempfile.TemporaryDirectory() as d:
-        folder = Path(d)
-        args.out = args.out or folder
+        args.out = args.out or Path(d)
         args.out.mkdir(parents=True, exist_ok=True)
         if not args.games:
-            passed, lines = link_test(args, folder)
+            passed, lines = link_test(args)
             print("\n".join(lines))
             print("ok" if passed else "FAIL: the link's test")
-            same = link_test(args, folder) == (passed, lines)
+            same = link_test(args) == (passed, lines)
             print("ok, the same again" if same else "FAIL: a second run differs")
-            lost, told = lost_test(args, folder)
+            lost, told = lost_test(args)
             print("ok," if lost else "FAIL:", *told)
             good = passed and same and lost
         if args.games:
-            good &= games(args, folder)
+            good &= games(args)
     return 0 if good else 1
 
 

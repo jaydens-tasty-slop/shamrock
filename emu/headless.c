@@ -44,14 +44,16 @@ static void usage(void)
     fprintf(stderr,
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH|now] [add=/CARD/PATH=FILE]...\n"
-        "                [open=PLUGIN[:/CARD/PATH]] [gdb=PORT] [usbip=PORT] [usb=full]\n"
-        "                [window=SCALE] [and PLAYER ...]\n"
+        "                [open=PLUGIN[:/CARD/PATH]] [set=SETTING]... [gdb=PORT] [usbip=PORT]\n"
+        "                [usb=full] [window=SCALE] [and PLAYER ...]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "nocard=1: none is in.\n"
         "time: the player's clock at the start, seconds since 1970, local; now: this PC's,\n"
         "  as with window= and usbip=. Without: always the same, 2025-12-22 19:00.\n"
         "open: the package's player starts with that plugin, for example apps/clock,\n"
         "  and it with that file; games/sgt_puzzles/: with that folder.\n"
+        "set: a setting of the package's player as in config.cfg, for example\n"
+        "  \"set=bluetooth: on\".\n"
         "gdb: waits for a debugger there before the first instruction (docs/debugging.md).\n"
         "usbip: the USB cable leads to a PC there, 127.0.0.1:PORT (docs/usb.md);\n"
         "  usb=full: into a port without high speed.\n"
@@ -566,7 +568,7 @@ static void start_player(int argc, char **argv)
     for (int i = 2; i < argc; i++) {
         static const char *const known[] = { "package=", "flash=", "card=", "mib=",
                                              "time=", "add=/", "open=", "gdb=", "usbip=", "usb=",
-                                             "window=", "step=", "nocard=" };
+                                             "window=", "step=", "nocard=", "set=" };
         bool found = false;
         for (size_t k = 0; k < sizeof known / sizeof *known; k++)
             found |= !strncmp(argv[i], known[k], strlen(known[k]));
@@ -600,6 +602,9 @@ static void start_player(int argc, char **argv)
             package_add(r, path, d, n);
             free(d);
         }
+        for (int i = 2; i < argc; i++)
+            if (!strncmp(argv[i], "set=", 4))
+                package_setting(r, argv[i] + 4);
         if ((value = option(argc, argv, "open")))
         {
             const char *file = strchr(value, ':');

@@ -28,6 +28,7 @@ struct package_reader {
     size_t text_n;
     char text_kind;                 /* 'M', 'L' or 'x' */
     char *long_name;
+    char settings[1024];            /* for fixed.cfg */
 };
 
 struct package_reader *package_begin(uint32_t flash_size, uint64_t card_bytes)
@@ -242,8 +243,16 @@ const char *package_add(struct package_reader *r, const char *path, const uint8_
 
 bool package_has(struct package_reader *r, const char *path) { return fat32_has(r->fat, path); }
 
-/* As a person sets it up: Start Screen is Plugin (settings; in fixed.cfg, as a
- * new card without config.cfg gets the default theme), the plugin chosen for it
+/* In fixed.cfg, as a new card without config.cfg gets the default theme */
+void package_setting(struct package_reader *r, const char *line)
+{
+    size_t n = strlen(r->settings);
+    if (snprintf(r->settings + n, sizeof r->settings - n, "%s\n", line) >=
+        (int)(sizeof r->settings - n) && !r->error)
+        r->error = "Those are too many settings.";
+}
+
+/* As a person sets it up: Start Screen is Plugin (settings), the plugin chosen for it
  * is in plugin.dat (open_plugin.h), and the welcome screen was seen. The light
  * stays on: who only looks presses no key. */
 const char *package_open(struct package_reader *r, const char *plugin, const char *file)
@@ -269,20 +278,23 @@ const char *package_open(struct package_reader *r, const char *plugin, const cha
     package_add(r, "/.rockbox/rocks/apps/welcome.seen", (const uint8_t *)r->p.version,
                 strlen(r->p.version));
     if (folder) {
-        snprintf(setting, sizeof setting, "%sfiles\nstart directory: %s\n", light, path);
-        return package_add(r, "/.rockbox/fixed.cfg", (const uint8_t *)setting, strlen(setting));
+        snprintf(setting, sizeof setting, "%sfiles\nstart directory: %s", light, path);
+        package_setting(r, setting);
+        return r->error;
     }
-    snprintf(setting, sizeof setting, "%splugin\n", light);
+    snprintf(setting, sizeof setting, "%splugin", light);
+    package_setting(r, setting);
     snprintf((char *)entry + AT_PARAM, ENTRY - AT_PARAM, "%s", file);
     memset(entry + AT_LANG, 0xff, 4);                   /* no language entry: every build's */
     memcpy(entry + AT_CHECK, &check, sizeof check);
     snprintf((char *)entry + AT_NAME, NAME, "%s", name ? name + 1 : plugin);
-    package_add(r, "/.rockbox/rocks/plugin.dat", entry, sizeof entry);
-    return package_add(r, "/.rockbox/fixed.cfg", (const uint8_t *)setting, strlen(setting));
+    return package_add(r, "/.rockbox/rocks/plugin.dat", entry, sizeof entry);
 }
 
 const char *package_end(struct package_reader *r, struct package *out)
 {
+    if (r->settings[0])
+        package_add(r, "/.rockbox/fixed.cfg", (const uint8_t *)r->settings, strlen(r->settings));
     const char *error = r->error;
     if (!error && (!r->tar_done || (r->xz && !r->xz_done)))
         error = "This package is incomplete: download it again.";

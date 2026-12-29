@@ -48,7 +48,38 @@ function addExtras({ bytes: all, files }) {
   }
 }
 
-async function start({ player, file, extras, open, card, epoch }) {
+// The other players on the air are other workers: in another frame of the page, or
+// in another tab. Each hears all the others; a paused one hears nothing.
+const AIR = 'shamrock-air', TELL_MS = 500;
+let air = null, hear = 0, number = 0, told = 0;
+function airOn(n) {
+  if (!n || !globalThis.BroadcastChannel || !x.air_on(n)) return;
+  number = n;
+  hear = x.shamrock_alloc(65536);
+  air = new BroadcastChannel(AIR);
+  air.onmessage = ({ data: m }) => {
+    if (m.set) x.air_set(m.set.delay, m.set.loss, m.set.distance);
+    if (!m.said || !running) return;
+    bytes(hear, m.said.length).set(m.said);
+    const words = new Uint32Array(x.memory.buffer, hear, m.said.length / 4);
+    for (let at = 0; at < words.length;) {
+      const n = words[at], us = words[at + 1];
+      x.air_in(hear + at * 4 + 8, n, us);
+      at += 2 + (n + 3 >> 2);
+    }
+  };
+  air.postMessage({ new: number });
+}
+function airOut(now) {
+  const n = x.air_said();
+  if (n) air.postMessage({ said: bytes(x.air_out(), n).slice() });
+  if (now - told < TELL_MS) return;
+  told = now;
+  const [on, links, sent, received, repeated] = [0, 1, 2, 3, 4].map(i => x.air_state(i));
+  air.postMessage({ state: { number, on, links, sent, received, repeated } });
+}
+
+async function start({ player, file, extras, open, card, epoch, settings, air: seat }) {
   status('Starting', 0);
   x = (await load()).instance.exports;
   x._initialize?.();
@@ -63,9 +94,11 @@ async function start({ player, file, extras, open, card, epoch }) {
   }
   x.shamrock_dealloc(p);
   if (extras) addExtras(extras);
+  for (const line of settings ?? []) withText(line, x.load_setting);
   if (open) check(withText(open.plugin, plugin => withText(open.file ?? '', file => x.load_open(plugin, file))));
   check(withText(player, name => x.start(name, epoch)));
   if (card) restoreCard(card);
+  airOn(seat);
   postMessage({ type: 'ready' });
   resume();
 }
@@ -151,6 +184,7 @@ function turn() {
   let now = began;
   // a picture goes to the page at once
   while (now - began < BUSY_MS && x.guest_ms() < now - origin && !x.frame_ready()) {
+    if (air) airOut(now);
     applyInputs();
     if (!x.run(Math.min(x.guest_ms() + STEP_MS, now - origin, inputs[0]?.due ?? Infinity))) {
       running = false;
@@ -165,6 +199,7 @@ function turn() {
     origin = now - x.guest_ms();
     underruns++;
   }
+  if (air) airOut(now);
   report();
   busy += performance.now() - began;
   pace(performance.now());

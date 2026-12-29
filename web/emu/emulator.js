@@ -4,7 +4,7 @@
 const SLOW_MS = 25;             // apart: fewer than 50 refreshes a second
 const LONGEST_QUEUE = 60;       // refreshes
 
-export async function createEmulator({ player, file, extras, open, card, onAudio, onStatus, onExit }) {
+export async function createEmulator({ player, file, extras, open, card, settings, air, onAudio, onStatus, onExit }) {
   const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
   let totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100 };
   const pictures = [];          // not shown yet
@@ -41,7 +41,7 @@ export async function createEmulator({ player, file, extras, open, card, onAudio
         case 'card': saves.shift()?.(m.changes); break;
       }
     };
-    worker.postMessage({ type: 'start', player, file, extras, open, card,
+    worker.postMessage({ type: 'start', player, file, extras, open, card, settings, air,
       // the player's clock shows local time
       epoch: Math.floor(Date.now() / 1000) - new Date().getTimezoneOffset() * 60 },
       [file.once && file.bytes.buffer, extras?.bytes.buffer].filter(Boolean));     // moved, not copied: they are large

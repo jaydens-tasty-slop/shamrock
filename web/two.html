@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shamrock: two players</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1512">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="two.css">
+</head>
+<body>
+<header><a id="back" href="./" aria-label="Back to one player">‹</a><p id="link" role="status">Two players in range of each other</p></header>
+<main></main>
+<footer>
+  <label>Distance<input type="range" id="distance" min="1" max="70" value="1"><output></output></label>
+  <label>Lost<input type="range" id="loss" min="0" max="95" step="5" value="0"><output></output></label>
+  <label>Delay<input type="range" id="delay" min="2" max="100" value="3"><output></output></label>
+</footer>
+<script type="module" src="two.js"></script>
+</body>
+</html>

@@ -121,6 +121,7 @@ export const PLAYERS = {
   },
   'ts17': {
     title: 'TS17',
+    bluetooth: true,            // in the emulator too
     screen: { width: 128, height: 160, inches: 1.8, guess: true },
     touch: false,
     body: { color: '#2b2a2e', edge: '#55525c', radius: 24 },
@@ -142,6 +143,7 @@ export const PLAYERS = {
   },
   'ts28': {
     title: 'TS28',
+    bluetooth: true,
     screen: { width: 240, height: 320, inches: 2.5, guess: true },
     touch: true,
     body: { color: '#22303a', edge: '#4b6170', radius: 22 },

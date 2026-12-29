@@ -15,6 +15,9 @@ document.body.classList.toggle('embed', EMBED);
 // A page of tools/demos.py: one plugin of a release, and nothing that is kept here is touched.
 const DEMO = JSON.parse(document.documentElement.dataset.demo ?? 'null');
 document.body.classList.toggle('demo', !!DEMO);
+// ?as=1 or 2: one of the two players of two.html, each with a card of its own
+const AS = +params.get('as') || 0;
+document.body.classList.toggle('narrow', !!AS);
 const ROOT = new URL(document.documentElement.dataset.root ?? './', location.href);
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
 // ?fake: the test picture, whatever is installed.
@@ -47,7 +50,7 @@ function fitScreen() {
   const real = EMBED || DEMO ? 0 : realScale({ width, height, inches }) * dpr, room = Math.min(w * dpr / width, h * dpr / height);
   $('size-note').hidden = real <= room;
   // Halves are as good on a display this fine, where a whole step is a lot
-  const step = dpr >= 3 && room < 6 ? 2 : 1;
+  const step = AS ? 4 : dpr >= 3 && room < 6 ? 2 : 1;
   const k = real && real <= room ? real : Math.max(1, Math.floor(room * step + .001) / step);
   canvas.classList.toggle('smooth', !Number.isInteger(k * step));
   canvas.style.width = `${width * k / dpr}px`;
@@ -417,6 +420,21 @@ for (const t of ['gesturestart', 'gesturechange', 'dblclick']) document.addEvent
 document.addEventListener('touchmove', e => { if ((!EMBED || emu) && (!e.target.closest?.('dialog') || e.touches.length > 1)) e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', e => { if (!e.target.closest?.('dialog')) e.preventDefault(); });
 
+// ---- Bluetooth -------------------------------------------------------------
+
+// The players in other frames and tabs are in range (emu/worker.js). Each needs a
+// number of its own, for its address: the first that is free, for as long as the page lives.
+async function takeSeat(first) {
+  for (let n = first; n < 100 && navigator.locks; n++)
+    if (await new Promise(answer => navigator.locks.request(`air ${n}`, { ifAvailable: true }, lock => {
+      answer(!!lock);
+      return lock && new Promise(() => {});
+    }))) return n;
+  return AS || 1 + Math.floor(Math.random() * 255);
+}
+$('open-pair').addEventListener('click', () => { location.href = 'two.html' + linkOf(current); });
+const seat = takeSeat(AS || 3);         // 1 and 2 are two.html's
+
 // ---- Starting and stopping -------------------------------------------------
 
 function overlay(title, sub = '', { error = false, progress = null, go = false } = {}) {
@@ -474,11 +492,12 @@ async function start() {
     const more = await wantedExtras(live);
     if (!live()) return;
     // a plugin opened by a link gets a new card each time
-    const name = job.open ? null : await cardName(job.playerId, file.bytes, more && extras.sha256);
+    const name = job.open ? null : await cardName(job.playerId, file.bytes, more && extras.sha256) + (AS ? `#${AS}` : '');
     const card = name && await loadCard(name).catch(e => { console.warn('No kept card:', e); return null; });
     const { createEmulator } = await import(EMULATOR);
     const e = await createEmulator({
       player: PLAYERS[job.playerId].runs ?? job.playerId, file, card, extras: more, open: job.open,
+      settings: AS ? ['bluetooth: on'] : [], air: await seat,
       onAudio: (s, r) => live() && !paused && onAudio(s, r),
       onStatus: s => live() && !emu && overlay('Loading', s.stage, { progress: s.progress ?? 0 }),
       onExit: ({ reason }) => live() && ended(reason),
@@ -626,6 +645,7 @@ function choose(next, { push = true } = {}) {
   $('open-players').setAttribute('aria-label', `Player: ${p.title}`);
   $('open-picker').setAttribute('aria-label', b || next.file ? `Build: ${$('build-sub').textContent}` : 'Pick a build');
   showHelp(p);
+  $('pair').hidden = !p.bluetooth || !b;
   if (b) $(next.full ? 'keep-full' : 'keep-quick').checked = true;
   $('size-note').textContent = `Not the real size: the ${p.title}'s screen doesn't fit`;
   $('real-inches').textContent = `As large as on the ${p.title}: ${p.screen.inches} inches corner to corner${p.screen.guess ? ', a guess' : ''}.`;
