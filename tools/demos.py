@@ -19,15 +19,21 @@ from pathlib import Path
 from builds import WEB, entry, read
 
 OUT = WEB / "demo"
-THE_PAGE = ("app.js audio-worklet.js card.js drawing.js icon.svg keep.js offline.js picker.js players.js "
-            "real-size.js shelf.js speed-test.js style.css emu").split()
+THE_PAGE = ("app.js audio-worklet.js card.js drawing.js icon.svg keep.js offline.js picker.js "
+            "players.js real-size.js shelf.js speed-test.js style.css emu").split()
 TOUCH = {"ts28", "yp3-t28m"}
 PAD = "The pad is on the screen."
 RING = "The ring is up, down, left and right, its middle OK."
+# How to get out on the YP3, where most plugins listen to a long press of the middle
+LEAVE = "To leave, hold the middle."
+UP = {"out": "To leave, hold Up and the middle together."}
+DOWN = {"out": "To leave a puzzle, hold Down and the middle together."}
+HOME = {"out": "To leave, press Up and Left together."}
 
 # name: title, plugin (or a folder of them, with a / at its end), players in order, and where it says more than "tap" and
 # RING: touch and keys. file: what it opens, the first of the test music and books
-# whose path starts so. since: older builds have another plugin of that name
+# whose path starts so. since: older builds have another plugin of that name.
+# out: how to leave it by keys, if not LEAVE
 TS28, YP3 = ["ts28", "yp3"], ["yp3", "ts28"]
 NEW = {"since": "2026-12-23"}
 DEMOS = {
@@ -39,19 +45,19 @@ DEMOS = {
         "file": "Books/"}),
     "solitaire": ("Solitaire", "games/solitaire", TS28, NEW),
     "rockgpt": ("RockGPT", "apps/rockgpt", YP3, {}),
-    "rockcraft": ("Rockcraft", "games/rockcraft", YP3, {}),
-    "rocktrack": ("RockTrack", "apps/rocktrack", TS28, {}),
-    "anarch": ("Anarch", "games/anarch", YP3, {"touch": PAD}),
+    "rockcraft": ("Rockcraft", "games/rockcraft", YP3, UP),
+    "rocktrack": ("RockTrack", "apps/rocktrack", TS28, HOME),
+    "anarch": ("Anarch", "games/anarch", YP3, {"touch": PAD} | UP),
     "celeste": ("Celeste Classic", "games/celeste", YP3, {"touch": PAD}),
-    "microcity": ("MicroCity", "games/microcity", TS28, {}),
-    "prizmracing": ("Prizm Racing", "games/prizmracing", YP3, {"touch": PAD}),
-    "rumblo": ("Rumblo", "games/rumblo", YP3, {"touch": PAD}),
-    "spout": ("Spout", "games/spout", TS28, {"touch": "Hold a finger where to fly."}),
-    "tanks": ("Tanks", "games/tanks", YP3, {"touch": PAD}),
-    "terrario": ("Terrario", "games/terrario", YP3, {"touch": PAD}),
-    "raytrace": ("Raytracer", "demos/raytrace", TS28, {}),
-    "jetisland": ("Jet Island", "demos/jetisland", TS28, {}),
-    "rock88": ("Rock88", "demos/rock88", TS28, {}),
+    "microcity": ("MicroCity", "games/microcity", TS28, UP),
+    "prizmracing": ("Prizm Racing", "games/prizmracing", YP3, {"touch": PAD} | UP),
+    "rumblo": ("Rumblo", "games/rumblo", YP3, {"touch": PAD} | UP),
+    "spout": ("Spout", "games/spout", TS28, {"touch": "Hold a finger where to fly."} | UP),
+    "tanks": ("Tanks", "games/tanks", YP3, {"touch": PAD} | UP),
+    "terrario": ("Terrario", "games/terrario", YP3, {"touch": PAD} | UP),
+    "raytrace": ("Raytracer", "demos/raytrace", TS28, UP),
+    "jetisland": ("Jet Island", "demos/jetisland", TS28, UP),
+    "rock88": ("Rock88", "demos/rock88", TS28, UP),
     "calculator": ("Calculator", "apps/calculator", TS28, {
         "touch": "Swipe across for the next tab."} | NEW),
     "calendar": ("Calendar", "apps/calendar", TS28, {
@@ -75,7 +81,7 @@ DEMOS = {
         "touch": "Swipe to turn.", "keys": "The ring turns."}),
     "periodic_table": ("Periodic Table", "apps/periodic_table", TS28, NEW),
     "rockpaint": ("Rockpaint", "apps/rockpaint", ["ts28"], {}),     # the page shows it by touch
-    "puzzles": ("Puzzles", "games/sgt_puzzles/", TS28, {}),
+    "puzzles": ("Puzzles", "games/sgt_puzzles/", TS28, DOWN),
 }
 
 
@@ -124,7 +130,8 @@ def main() -> None:
         if player:
             touch = player in TOUCH
             demo |= {"player": player, "build": newest[player][0]["id"],
-                     "keys": more.get("touch" if touch else "keys", "" if touch else RING)}
+                     "keys": more.get("touch", "") if touch else
+                     f"{more.get('keys', RING)} {more.get('out', LEAVE)}"}
             if "file" in more:
                 demo["extras"] = card_file(name, more["file"], listed["extras"])
                 demo["open"]["file"] = "/" + demo["extras"]["files"][0]["path"]
