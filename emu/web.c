@@ -5,7 +5,9 @@
 #include "air.h"
 #include "bench.h"
 #include "btc.h"
+#include "headset.h"
 #include "panel.h"
+#include "sbc.h"
 #include "session.h"
 
 #define EXPORT(name) __attribute__((export_name(#name), used)) name
@@ -17,6 +19,7 @@ static uint16_t *view;              /* the last picture, taken at guest time `ta
 static uint64_t taken;
 static bool picture;                /* the page hasn't had it */
 static unsigned seen_brightness = ~0u;
+static struct headset *headset;
 static int16_t audio[AUDIO_FRAMES * 2];
 static unsigned audio_n, audio_rate;
 
@@ -95,6 +98,8 @@ int EXPORT(run)(double ms)
         if (at > s.m->now && at < to)
             to = at;
         bool on = session_run(&s, to < until ? to : until);
+        if (headset)
+            headset_run(headset, s.m->now);
         if (!on || next_picture() <= s.m->now)
             take_picture();
         if (!on)
@@ -183,6 +188,29 @@ int EXPORT(air_on)(unsigned number)
     air = air_new();
     air->elsewhere = on_air;
     return air_join(air, s.m->bt);
+}
+static void headset_got(void *ctx, const uint8_t *sbc, const struct sbc_frame *f,
+                        const int16_t *stereo)
+{
+    (void)sbc;
+    on_audio(ctx, stereo, f->samples, f->rate);
+}
+/* A headset beside the player, whose sound comes out with the player's own */
+int EXPORT(headset_on)(int on)
+{
+    if (!on) {
+        headset_free(headset);
+        headset = NULL;
+    } else if (!headset && air) {
+        headset = headset_new(air, btc_address(s.m->bt)[0], s.m->now, headset_got, NULL);
+    }
+    return headset != NULL;
+}
+/* What to show of it: 0 off, 1 waiting, 2 linked, 3 playing */
+int EXPORT(headset_doing)(void)
+{
+    struct headset_state h = headset ? headset_state(headset) : (struct headset_state){ 0 };
+    return !headset ? 0 : h.streaming ? 3 : h.linked ? 2 : 1;
 }
 const uint32_t *EXPORT(air_out)(void) { return air_buffer; }
 unsigned EXPORT(air_said)(void)

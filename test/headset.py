@@ -115,11 +115,13 @@ def main() -> int:
         # Rockbox sends 3 s of silence first
         check("its button pauses, and the stream ends", players.command("headset").startswith("open")
               and then["seconds"] - got["seconds"] < 4, then)
-        players.command("headset record -")
+        players.command(f"headset record {folder / 'ours.pcm'}")
         players.command("headset press play")
         players.run(1500)
         check("and it goes on", headset()["seconds"] > then["seconds"] + .5, headset())
         players.close()
+        ours = np.fromfile(folder / "ours.pcm", np.int16)
+        check("the headset's own decoder makes sound of it", np.abs(ours[-20000:]).max() > 2000)
 
         pcm = subprocess.run(["ffmpeg", "-v", "error", "-f", "sbc", "-i", sbc, "-f", "s16le", "-"],
                              check=True, capture_output=True).stdout

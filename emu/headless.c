@@ -15,6 +15,7 @@
 #include "gdb.h"
 #include "headset.h"
 #include "panel.h"
+#include "sbc.h"
 #include "session.h"
 #include "usbip.h"
 #include "window.h"
@@ -33,7 +34,8 @@ static unsigned players;
 static struct session *s = &player[0].s;
 static struct air *air;
 static struct headset *headset;
-static FILE *headset_file;              /* the frames it got */
+static FILE *headset_file;              /* what it got: the frames, or their sound */
+static bool headset_decoded;
 static uint64_t together;               /* the time they have all reached */
 /* These are the first one's, and only without a second. */
 static struct gdb *gdb;
@@ -92,7 +94,8 @@ static void usage(void)
         "  bluetooth         what its controller does\n"
         "  air [delay MS | loss PERCENT | distance METRES]   what is between them\n"
         "  headset on | off     a Bluetooth headset beside the player; headset: what it got\n"
-        "  headset record FILE | -    the SBC frames that come from now on\n"
+        "  headset record FILE | -    the SBC frames that come from now on; FILE.pcm:\n"
+        "                    their sound, 16-bit stereo\n"
         "  headset press BUTTON       play pause stop next previous volup voldown\n"
         "  regs, stats, quit\n", AIR_MEMBERS);
     exit(2);
@@ -355,17 +358,20 @@ static const char *open_gdb(const char *port, const char *threads)
     return gdb ? NULL : "can't listen on that port";
 }
 
-static void headset_frame(void *ctx, const uint8_t *sbc, unsigned n)
+static void headset_got(void *ctx, const uint8_t *sbc, const struct sbc_frame *f,
+                        const int16_t *stereo)
 {
     (void)ctx;
-    if (headset_file)
-        fwrite(sbc, 1, n, headset_file);
+    if (headset_file && headset_decoded)
+        fwrite(stereo, 4, f->samples, headset_file);
+    else if (headset_file)
+        fwrite(sbc, 1, f->bytes, headset_file);
 }
 
 static const char *headset_command(char **word, int n)
 {
     if (n == 2 && !strcmp(word[1], "on") && !headset) {
-        headset = headset_new(air, players > 1 ? together : s->m->now, headset_frame, NULL);
+        headset = headset_new(air, 1, players > 1 ? together : s->m->now, headset_got, NULL);
         if (!headset)
             return "the air is full";
     } else if (n == 2 && !strcmp(word[1], "off")) {
@@ -378,6 +384,8 @@ static const char *headset_command(char **word, int n)
             return e;
         if (strcmp(word[2], "-") && !(headset_file = fopen(word[2], "wb")))
             return CANT_WRITE;
+        const char *end = strrchr(word[2], '.');
+        headset_decoded = end && !strcmp(end, ".pcm");
     } else if (n == 3 && !strcmp(word[1], "press")) {
         if (!headset || !headset_press(headset, word[2]))
             return "no such button, or no player that listens";

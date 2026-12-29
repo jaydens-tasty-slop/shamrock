@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* A Bluetooth headset made of software: a controller (btc.h) with a small host
  * on it, an A2DP sink that takes SBC and answers whoever pairs with it. It
- * plays nothing: it counts, notices where a real one would have had nothing to
- * play, and hands the frames on. */
+ * counts, notices where a real one would have had nothing to play, and hands on
+ * the frames and their sound. */
 #ifndef SHAMROCK_HEADSET_H
 #define SHAMROCK_HEADSET_H
 #include <stdbool.h>
@@ -10,6 +10,7 @@
 
 struct air;
 struct headset;
+struct sbc_frame;
 #define HEADSET_NAME "Shamrock Headset"
 
 struct headset_state {
@@ -24,9 +25,12 @@ struct headset_state {
     double least_ms;                        /* the least it had in store since the stream began */
 };
 
-/* frame: each SBC frame, as it came; may be NULL */
-struct headset *headset_new(struct air *air, uint64_t now,
-                            void (*frame)(void *ctx, const uint8_t *sbc, unsigned n), void *ctx);
+/* Each SBC frame as it came, and its stereo samples */
+typedef void headset_frame(void *ctx, const uint8_t *sbc, const struct sbc_frame *f,
+                           const int16_t *stereo);
+/* number: for its address, if there are several */
+struct headset *headset_new(struct air *air, unsigned number, uint64_t now, headset_frame *frame,
+                            void *ctx);
 void headset_free(struct headset *h);
 /* As a machine: in steps of AIR_SLICE at most, after or before the others. */
 void headset_run(struct headset *h, uint64_t until);

@@ -9,6 +9,7 @@
 #include "btc.h"
 #include "headset.h"
 #include "machine.h"
+#include "sbc.h"
 
 #define MS 1000000ull
 #define STORE_NS (150 * MS)     /* a stream plays once it has been coming for this long */
@@ -29,8 +30,9 @@ struct headset {
     struct btc *c;
     struct air *air;
     uint64_t now;
-    void (*frame)(void *ctx, const uint8_t *sbc, unsigned n);
+    headset_frame *frame;
     void *ctx;
+    struct sbc sbc;
     uint16_t handle, next_cid;
     uint8_t ident, label;
     struct channel channel[CHANNELS];
@@ -95,6 +97,7 @@ static void stream_stops(struct headset *h)
     h->state.streaming = false;
     h->store_until = 0;
     h->sequenced = false;
+    h->sbc = (struct sbc){ 0 };
 }
 
 static void channel_gone(struct headset *h, struct channel *c)
@@ -286,24 +289,6 @@ static void avdtp(struct headset *h, const uint8_t *p, unsigned n)
     send(h, h->signalling->there, b, 2 + more);
 }
 
-/* The bytes of the SBC frame whose header is at p, and its music in ns; 0: it is none */
-static unsigned sbc_frame(struct headset *h, const uint8_t *p, unsigned n, uint64_t *ns)
-{
-    static const unsigned rates[] = { 16000, 32000, 44100, 48000 };
-    if (n < 4 || p[0] != 0x9c)
-        return 0;
-    unsigned blocks = (p[1] >> 4 & 3) * 4 + 4, mode = p[1] >> 2 & 3, bands = p[1] & 1 ? 8 : 4;
-    unsigned channels = mode ? 2 : 1, pool = p[2], bits;
-    bits = mode < 2 ? blocks * channels * pool : (mode == 3 ? bands : 0) + blocks * pool;
-    unsigned bytes = 4 + bands * channels / 2 + (bits + 7) / 8;
-    if (bytes > n)
-        return 0;
-    h->state.rate = rates[p[1] >> 6];
-    h->state.bitpool = pool;
-    *ns = blocks * bands * 1000000000ull / h->state.rate;
-    return bytes;
-}
-
 static void media(struct headset *h, const uint8_t *p, unsigned n)
 {
     struct headset_state *s = &h->state;
@@ -317,17 +302,20 @@ static void media(struct headset *h, const uint8_t *p, unsigned n)
     s->packets++;
 
     unsigned frames = p[12] & 15;
-    uint64_t music = 0, one;
+    uint64_t music = 0;
+    struct sbc_frame f;
+    int16_t stereo[SBC_SAMPLES * 2];
     for (unsigned at = 13; frames; frames--) {
-        unsigned bytes = sbc_frame(h, p + at, n - at, &one);
-        if (!bytes) {
+        if (!sbc_header(p + at, n - at, &f)) {
             s->bad += frames;
             break;
         }
-        if (h->frame)
-            h->frame(h->ctx, p + at, bytes);
-        at += bytes;
-        music += one;
+        sbc_decode(&h->sbc, p + at, &f, stereo);
+        h->frame(h->ctx, p + at, &f, stereo);
+        s->rate = f.rate;
+        s->bitpool = f.pool;
+        at += f.bytes;
+        music += f.samples * 1000000000ull / f.rate;
         s->frames++;
     }
     s->seconds += music / 1e9;
@@ -486,10 +474,10 @@ static bool receive(void *ctx, const uint8_t *h4, unsigned n)
 static void wake(void *ctx) { (void)ctx; }
 
 /* ---- */
-struct headset *headset_new(struct air *air, uint64_t now,
-                            void (*frame)(void *ctx, const uint8_t *sbc, unsigned n), void *ctx)
+struct headset *headset_new(struct air *air, unsigned number, uint64_t now, headset_frame *frame,
+                            void *ctx)
 {
-    static const uint8_t address[6] = { 0x01, 0x00, 0x45, 0x48, 0x53, 0x02 };
+    const uint8_t address[6] = { number, 0x00, 0x45, 0x48, 0x53, 0x02 };
     static const uint8_t every[8] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x3f };
     static const uint8_t headphones[3] = { 0x18, 0x04, 0x24 };
     struct headset *h = calloc(1, sizeof *h);
