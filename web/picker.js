@@ -6,7 +6,7 @@ import { everything, keepBuild, onKept, removeBuild, stateOf, stopKeeping } from
 
 const $ = id => document.getElementById(id);
 const MB = bytes => (bytes / 1e6).toFixed(1);
-let page = null;        // { builds(), current(), link(build, playerId, full), play(build, playerId, full) }
+let page = null;        // { builds(), current(), switchTo(playerId), link(build, playerId, full), play(build, playerId, full) }
 
 const make = (tag, props = {}, ...inside) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -29,17 +29,15 @@ export const shortName = (b, playerId) => `${kindOf(b, playerId)} · ${day(b.dat
 
 function showPlayers() {
   const now = page.current().playerId, builds = page.builds();
+  const has = (id, kind) => builds.some(b => (!kind || b.kind === kind) && flavorsOf(id).some(f => b.files[f]));
+  // Those there is a build for; without a list of builds, all
   $('players').replaceChildren(...Object.entries(PLAYERS).filter(([id, p]) =>
-    // one in development is in the list once there is a build for it
-    !p.runs && (!p.status || id === deviceOf(now) || builds.some(b => b.files[id]))).map(([id, p]) => {
-    const b = make('button', { type: 'button' }, drawPlayer(p), make('b', {}, p.title), make('small', {}, p.touch ? 'Touch' : 'Keys'), p.status ? make('small', {}, p.status) : null);
+    !p.runs && (!builds.length || id === deviceOf(now) || has(id))).map(([id, p]) => {
+    const b = make('button', { type: 'button' }, drawPlayer(p), make('b', {}, p.title), make('small', {}, p.touch ? 'Touch' : 'Keys'), builds.length && !has(id, 'release') ? make('small', {}, 'in development') : null);
     b.dataset.player = id;
     if (id === deviceOf(now)) b.setAttribute('aria-current', 'true');
     b.addEventListener('click', () => {
-      if (id !== deviceOf(now)) {
-        const same = page.current().build, build = same?.files[id] ? same : builds.find(b => b.files[id]);
-        page.play(build, id, everything() && !!build?.files[id].full);
-      }
+      if (id !== deviceOf(now)) page.switchTo(id);
       $('player-sheet').close();
     });
     return make('li', {}, b);
@@ -66,7 +64,7 @@ function keepButton(what) {
       if (sure) await removeBuild(file); else showBuilds();
     });
   } else {
-    show(s.is === 'begun' ? 'Go on' : 'Keep', `${s.is === 'begun' ? 'Go on keeping' : 'Keep'} it offline, ${MB(file.size)} MB`, KEEP);
+    show(s.is === 'begun' ? 'Continue' : 'Keep', `${s.is === 'begun' ? 'Continue keeping' : 'Keep'} it offline, ${MB(file.size)} MB`, KEEP);
     b.disabled = s.busy;
     b.addEventListener('click', () => keepBuild(what));
   }
@@ -87,6 +85,7 @@ function row(b, playerId) {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
     if (now.build !== b || now.playerId !== playerId || !!now.full !== full) page.play(b, playerId, full);
+    else page.remember();
     $('picker').close();
   });
   const li = make('li', {}, a);

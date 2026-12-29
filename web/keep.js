@@ -148,7 +148,9 @@ async function render() {
   renderExtras(all);
   const kept = all.filter(e => e.keep && e.playerId), whole = w => kept.some(e => e.whole && e.id === idOf(w.file)), every = newest();
   const left = every.filter(w => !whole(w)), begun = every.some(w => kept.some(e => e.id === idOf(w.file)));
-  $('keep-all').textContent = !left.length ? 'Kept' : begun ? 'Go on' : 'Keep';
+  const partly = left.some(w => kept.some(e => e.got && e.id === idOf(w.file)));
+  const older = left.every(w => kept.some(e => e.whole && e.playerId === w.playerId));      // of all that are missing
+  $('keep-all').textContent = !left.length ? 'All kept' : partly ? 'Continue' : older ? 'Update' : 'Keep all';
   $('keep-all').disabled = !!running || !left.length;
   $('keep-all-what').textContent = `${everything() ? 'With everything' : 'Quick copies'}, ${MB(left.length ? left.reduce((s, w) => s + w.file.size - (kept.find(e => e.id === idOf(w.file))?.got ?? 0), 0) : every.reduce((s, w) => s + w.file.size, 0))} MB${begun && left.length ? ' to go' : ''}`;
   $('copy').disabled = !!running;

@@ -1,4 +1,4 @@
-import { PLAYERS } from './players.js';
+import { PLAYERS, deviceOf, flavorsOf } from './players.js';
 import { goOffline, outdated } from './offline.js';
 import { take, shelf } from './shelf.js';
 import { asBuild, extrasOn, setUpKeeping, showKeeping, withKept } from './keep.js';
@@ -12,7 +12,6 @@ const params = new URLSearchParams(location.search);
 // ?embed: the player and its keys alone, for a frame in another page.
 const EMBED = params.has('embed');
 document.body.classList.toggle('embed', EMBED);
-document.body.classList.toggle('layout-b', params.get('layout') === 'b');       // TODO(cleanup): to compare
 // A page of tools/demos.py: one plugin of a release, and nothing that is kept here is touched.
 const DEMO = JSON.parse(document.documentElement.dataset.demo ?? 'null');
 document.body.classList.toggle('demo', !!DEMO);
@@ -37,7 +36,8 @@ let emu = null, keeper = null, starting = false, paused = false;
 // all it can get, and after that it is as large as style.css wants it.
 function fitScreen() {
   const { width, height, inches } = PLAYERS[current.playerId].screen, dpr = window.devicePixelRatio || 1;
-  const stage = $('stage');
+  const stage = $('stage'), controls = $('controls');
+  controls.style.removeProperty('--ring');
   canvas.style.width = canvas.style.height = '0';
   document.body.classList.add('measuring');
   const css = getComputedStyle(stage), box = stage.getBoundingClientRect();
@@ -46,11 +46,16 @@ function fitScreen() {
   document.body.classList.remove('measuring');
   const real = EMBED || DEMO ? 0 : realScale({ width, height, inches }) * dpr, room = Math.min(w * dpr / width, h * dpr / height);
   $('size-note').hidden = real <= room;
-  const k = real && real <= room ? real : Math.max(1, Math.floor(room + .001));
-  canvas.classList.toggle('smooth', !Number.isInteger(k));
+  // Halves are as good on a display this fine, where a whole step is a lot
+  const step = dpr >= 3 && room < 6 ? 2 : 1;
+  const k = real && real <= room ? real : Math.max(1, Math.floor(room * step + .001) / step);
+  canvas.classList.toggle('smooth', !Number.isInteger(k * step));
   canvas.style.width = `${width * k / dpr}px`;
   canvas.style.height = `${height * k / dpr}px`;
   scale = k / dpr;
+  // The ring gets what the screen leaves, up to a thumb's reach
+  const css2 = getComputedStyle(controls), ring = parseFloat(css2.getPropertyValue('--ring')), most = parseFloat(css2.getPropertyValue('--ring-most'));
+  if (most) controls.style.setProperty('--ring', `${Math.max(ring, Math.min(most, controls.clientWidth - (controls.classList.contains('alone') ? 32 : 150), Math.floor(ring + h - height * scale - 4)))}px`);
   roundCorners();
 }
 
@@ -195,7 +200,7 @@ function touchUp(touch, when = performance.now()) {
   touch.emu.touch(...touch, false, touch.moved ? when : Math.max(when, touch.when + SHORTEST_PRESS));
 }
 
-// Several fingers, keyboard keys and combos can hold one key: it goes up when
+// Several fingers and keyboard keys can hold one key: it goes up when
 // the last of them lets go.
 const holders = new Map();      // key name -> Set of who holds it
 function hold(who, names) {
@@ -234,16 +239,20 @@ function press(el, names) {
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
 
-// Which keys of the pad a point presses: the middle, one side, or in a corner
-// both sides (Up + Left is Home).
+// Which key of the ring a point presses: the middle or one side. Right between
+// two sides, at the rim, a thumb presses both, as on the player (Up + Left is
+// Home): but only where it comes down, not where it slides across, and in a zone
+// so narrow that a thumb meant for one side doesn't land there.
+const BETWEEN = { land: 10, stay: 20, rim: .68 };       // degrees to either side; of the radius
+const both = new Map();         // pointerId -> the two keys it came down on
 function padKeys(el, e) {
   const r = el.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
-  if (Math.hypot(x, y) < r.width * 0.2) return ['select'];
-  const a = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360, keys = [];
-  const near = c => Math.abs((a - c + 540) % 360 - 180) < 58;     // 26 degree corners
-  if (near(270)) keys.push('up'); if (near(90)) keys.push('down');
-  if (near(180)) keys.push('left'); if (near(0)) keys.push('right');
-  return keys;
+  const far = Math.hypot(x, y) / (r.width / 2), a = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;       // clockwise from the right
+  const off = Math.abs(a % 90 - 45), pair = [['right', 'down'], ['down', 'left'], ['up', 'left'], ['up', 'right']][Math.floor(a / 90)];
+  if (e.type === 'pointerdown' && off < BETWEEN.land && far > BETWEEN.rim) both.set(e.pointerId, pair);
+  if (both.get(e.pointerId)?.join() === pair.join() && off < BETWEEN.stay && far > BETWEEN.rim - .15) return pair;
+  both.delete(e.pointerId);
+  return far < .4 ? ['select'] : [['right', 'down', 'left', 'up'][Math.round(a / 90) % 4]];
 }
 
 function button(label, { key, title } = {}) {
@@ -263,31 +272,34 @@ function buildControls(p) {
     press(b, () => [k.key]);
     sides[k.side].append(b);
   }
-  for (const c of p.combos ?? []) {
-    const b = button(c.label, { title: `${c.label}: ${c.hint}` });
-    press(b, () => c.keys);
-    sides[c.side].append(b);
-  }
-  box.className = p.pad ? 'ring' : 'row';
+  box.className = !p.pad ? 'row' : p.above || p.keys ? 'ring' : 'ring alone';
   box.replaceChildren(sides.left, sides.right);
   if (!p.pad) return;
   const pad = document.createElement('div'); pad.className = 'pad';
-  pad.setAttribute('role', 'group'); pad.setAttribute('aria-label', 'Direction pad; use the arrow keys and Enter');
+  pad.setAttribute('role', 'group'); pad.setAttribute('aria-label', 'Ring');
   for (const [name, cls, key] of [['up', 'up', 'up'], ['down', 'downkey', 'down'], ['left', 'left', 'left'], ['right', 'right', 'right'], ['center', 'center', 'select']]) {
-    const i = document.createElement('i'); i.className = cls; i.dataset.key = key; i.textContent = p.pad[name] + '\uFE0E'; pad.append(i);
+    const i = document.createElement('i'); i.className = cls; i.dataset.key = key; i.textContent = p.pad[name] + '\uFE0E';
+    i.setAttribute('role', 'button'); i.setAttribute('aria-label', name); pad.append(i);
   }
   press(pad, e => padKeys(pad, e));
   sides.left.after(pad);
 }
 
-function showHelp(p) {
-  const list = document.createElement('dl');
-  for (const [keys, what] of p.help) {
-    const dt = document.createElement('dt'), dd = document.createElement('dd'), kbd = document.createElement('kbd');
-    kbd.textContent = keys; dt.append(kbd); dd.textContent = what;
-    list.append(dt, dd);
-  }
-  $('help').replaceChildren(list);
+// The keyboard's keys beside the player, and in More what its own can do
+function showHelp({ help, tips, touch }) {
+  const listed = (rows, tag) => {
+    const list = document.createElement('dl');
+    for (const [name, what] of rows) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd'), t = document.createElement(tag);
+      t.textContent = name; dt.append(t); dd.textContent = what;
+      list.append(dt, dd);
+    }
+    return list;
+  };
+  $('help').replaceChildren(listed(help, 'kbd'));
+  $('tips').hidden = !tips.length;
+  $('tips-title').textContent = touch ? 'Swipes' : 'Keys';
+  $('tips').lastElementChild.replaceWith(listed(tips, 'b'));
 }
 
 const typing = e => document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey;
@@ -569,12 +581,36 @@ const LAST = 'shamrock-last';
 // Set when Start had to load a new version of the page first
 const UPDATED = 'shamrock-updated';
 
+// and that of each player: { player: link }
+const EACH = 'shamrock-last-builds';
+const lastOnes = () => { try { return JSON.parse(localStorage.getItem(EACH)) ?? {}; } catch { return {}; } };
+const setKept = (key, value) => { try { localStorage.setItem(key, value); } catch { /* for this visit */ } };
+const linkOf = ({ build, playerId, full }) => linkTo(build, playerId, full);
+// What a player starts with: the newest release, else the newest dev build
+const firstBuild = id => builds.find(b => b.kind === 'release' && b.files[id]) ?? builds.find(b => b.files[id]);
+// Another player: its last build, if that is still here
+function switchTo(id) {
+  if (current.build) setKept(EACH, JSON.stringify({ ...lastOnes(), [deviceOf(current.playerId)]: linkOf(current) }));
+  const q = new URLSearchParams(lastOnes()[id]), of = q.get('player'), build = builds.find(b => b.id === q.get('build') && Object.hasOwn(b.files, of));
+  if (build && flavorsOf(id).includes(of)) choose({ playerId: of, build, full: q.has('full') && !!build.files[of].full });
+  else {
+    const first = firstBuild(id);
+    choose({ playerId: id, build: first, full: $('keep-full').checked && !!first?.files[id].full });
+  }
+}
+
 const linkTo = (build, playerId, full) => {
   const q = new URLSearchParams({ build: build.id, player: playerId });
   if (full) q.set('full', '');
   if (params.has('fake')) q.set('fake', '');
   return '?' + q;
 };
+
+// The address and the next visit have the build that is shown
+function remember() {
+  history.replaceState(null, '', linkOf(current));
+  setKept(LAST, linkOf(current));
+}
 
 function choose(next, { push = true } = {}) {
   releaseAll();
@@ -583,8 +619,7 @@ function choose(next, { push = true } = {}) {
   note('');
   node?.port.postMessage({ flush: true });
   const p = PLAYERS[next.playerId], b = next.build;
-  if (b && push) history.replaceState(null, '', linkTo(b, next.playerId, next.full));
-  if (b && push) try { localStorage.setItem(LAST, linkTo(b, next.playerId, next.full)); } catch { /* for this visit */ }
+  if (b && push) remember();
   if (next.file && push) history.replaceState(null, '', location.pathname + (params.has('fake') ? '?fake' : ''));
   $('build-name').textContent = p.title;
   $('build-sub').textContent = b ? shortName(b, next.playerId) : next.file ? next.file.name : 'Pick a build';
@@ -596,6 +631,7 @@ function choose(next, { push = true } = {}) {
   $('real-inches').textContent = `As large as on the ${p.title}: ${p.screen.inches} inches corner to corner${p.screen.guess ? ', a guess' : ''}.`;
   showRunning();
   document.body.style.setProperty('--body', p.body.color);
+  document.querySelector('meta[name=theme-color]').content = p.body.color;
   document.body.style.setProperty('--edge', p.body.edge);
   document.body.style.setProperty('--radius', p.body.radius + 'px');
   canvas.width = p.screen.width; canvas.height = p.screen.height; canvas.style.opacity = '';
@@ -672,7 +708,7 @@ function pickFirst() {
   const wanted = builds.find(b => params.get('build') === 'latest' ? !playerId || b.files[playerId] : b.id === params.get('build'));
   const open = /^[\w-]+(\/[\w-]+)+\/?$/.exec(params.get('open') ?? '')?.[0];      // a plugin, as apps/clock
   if (!Object.hasOwn(PLAYERS, playerId ?? '')) playerId = wanted ? Object.keys(wanted.files)[0] : 'yp3';
-  const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : builds.find(b => b.kind === 'release' && b.files[playerId]) ?? builds.find(b => b.files[playerId]);
+  const build = wanted ? (wanted.files[playerId] ? wanted : undefined) : firstBuild(playerId);
   const missing = params.get('build') && !wanted && !fromLast;
   choose({ playerId, build: missing ? undefined : build, full: params.has('full'), open: open && { plugin: open } }, { push: false });
   if (listError) overlay('No list of builds', listError, { error: true });
@@ -696,7 +732,7 @@ if (builds.length) listError = '';
 const play = (build, playerId, full) => { choose({ playerId, build, full }); $('more-sheet').close(); };
 setUpKeeping({ list: LIST, builds: () => builds, current: () => current, extras: () => extras,
   restart: () => { choose({ ...current }, { push: false }); $('more-sheet').close(); }, play });
-setUpPicker({ builds: () => builds, current: () => current, link: linkTo, play });
+setUpPicker({ builds: () => builds, current: () => current, link: linkTo, play, remember, switchTo });
 
 // A start without an address of its own goes on with the last build.
 let last = '';

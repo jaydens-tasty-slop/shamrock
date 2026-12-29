@@ -7,18 +7,19 @@
 // pad:    a d-pad ring with a center key. Its corners press both neighbors.
 // above:  the two keys over the ring's shoulders, as on the player's front.
 // keys:   the other keys, which sit on the player's sides, in their order there.
-// combos: one-tap buttons for key chords, or for a long hold (hold: ms).
-// side:   which side of the ring a key or combo goes on in the page.
+// side:   which side of the ring a key goes on in the page.
 // keyboard: KeyboardEvent.code -> key names.
-// help:   the same for people: [keys, what they do]. Touch players: the swipes too.
-// status: what the list says about the player's Rockbox, unless it is released.
-//         Such a player is in the list once there is a build for it.
+// help:   the same for people: [keys, what they do].
+// tips:   what isn't written on the keys: [what, how].
 // runs:   for a flavor of a player: the player it is. The list of players leaves
 //         it out; its builds are among that player's, under the name in flavor.
 // realMips: full speed in million instructions/s, if measured, for "% of real".
 
 const VOLUME = { Equal: ['volup'], NumpadAdd: ['volup'], PageUp: ['volup'],
                  Minus: ['voldown'], NumpadSubtract: ['voldown'], PageDown: ['voldown'] };
+
+// from the edges of the glass
+const SWIPES = [['Back', 'Swipe in from the left'], ['Home', 'Swipe up from below'], ['Now Playing', 'Swipe down from above']];
 
 export const PLAYERS = {
   'yp3': {
@@ -27,16 +28,16 @@ export const PLAYERS = {
     touch: false,
     body: { color: '#25272d', edge: '#3a3d46', radius: 26 },
     pad: { up: 'M', down: 'VOL', left: '⏮', right: '⏭', center: '⏯' },
-    combos: [
-      { label: 'Home', side: 'left', keys: ['up', 'left'], hint: 'Up + Left' },
-      { label: 'Files', side: 'right', keys: ['select', 'up'], hint: 'Center + Up, in Now Playing' },
-      { label: 'Stop', side: 'right', keys: ['select', 'down'], hint: 'Center + Down, in Now Playing' },
-    ],
     keyboard: { ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'], ArrowRight: ['right'],
                 Enter: ['select'], Space: ['select'], Escape: ['up', 'left'], KeyH: ['up', 'left'] },
-    help: [['Arrows', 'Up, Down, Left, Right'],
+    help: [['Arrows', 'The ring'],
            ['Enter', 'Center'],
-           ['Esc', 'Home']],
+           ['Esc', 'Home: Up + Left'],
+           ['Enter + ↑', 'Files, in Now Playing'],
+           ['Enter + ↓', 'Stop, in Now Playing']],
+    tips: [['Home', 'Up + Left together, or press the ring where they meet'],
+           ['Files', 'Center + Up, in Now Playing'],
+           ['Stop', 'Center + Down, in Now Playing']],
   },
   'yp3-t28m': {
     title: 'YP3-T28M',
@@ -52,10 +53,10 @@ export const PLAYERS = {
     help: [['Mouse', 'Touch the screen'],
            ['+ −', 'Volume'],
            ['P', 'Power']],
+    tips: SWIPES,
   },
   'yp4': {
     title: 'YP4',
-    status: 'in development',
     screen: { width: 240, height: 296, inches: 2.01 },
     touch: false,
     body: { color: '#23262b', edge: '#4c525c', radius: 24 },
@@ -67,14 +68,15 @@ export const PLAYERS = {
     keyboard: { ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'], ArrowRight: ['right'],
                 Enter: ['select'], Space: ['select'], Escape: ['menu'], KeyH: ['menu'],
                 KeyM: ['menu'], Backspace: ['back'] },
-    help: [['Arrows', 'Up, Down, Left, Right'],
+    help: [['Arrows', 'The ring'],
            ['Enter', 'Center'],
            ['Esc', 'Menu: home'],
            ['Backspace', 'Back; held in Now Playing, stop']],
+    tips: [['Home', 'M'],
+           ['Stop', 'Hold Back, in Now Playing']],
   },
   'm7': {
     title: 'M7',
-    status: 'in development',
     screen: { width: 128, height: 160, inches: 1.8, guess: true },
     touch: false,
     body: { color: '#33373c', edge: '#6a7078', radius: 18 },
@@ -92,16 +94,17 @@ export const PLAYERS = {
                 ArrowRight: ['right'], Enter: ['select'], Space: ['select'],
                 Escape: ['menu'], KeyH: ['menu'], KeyM: ['menu'],
                 Backspace: ['back'], KeyP: ['power'], End: ['power'] },
-    help: [['Arrows', 'Up, Down, Left, Right'],
+    help: [['Arrows', 'The ring'],
            ['Enter', 'Center'],
            ['Esc', 'Menu: home'],
            ['Backspace', 'Back; held in Now Playing, stop'],
            ['+ −', 'Volume'],
            ['P', 'Power']],
+    tips: [['Home', 'M'],
+           ['Stop', 'Hold Back, in Now Playing']],
   },
   'd30': {
     title: 'D30',
-    status: 'in development',
     screen: { width: 240, height: 296, inches: 1.8, guess: true },
     touch: true,
     body: { color: '#26262c', edge: '#55555f', radius: 22 },
@@ -112,9 +115,9 @@ export const PLAYERS = {
     ],
     keyboard: { ...VOLUME, KeyP: ['power'], End: ['power'] },
     help: [['Mouse', 'Touch the screen'],
-           ['Drag in', 'From the left: back. From the bottom: home'],
            ['+ −', 'Volume'],
            ['P', 'Power: a tap locks']],
+    tips: [...SWIPES, ['Lock', 'Tap Power']],
   },
   'ts17': {
     title: 'TS17',
@@ -130,10 +133,12 @@ export const PLAYERS = {
     keyboard: { ...VOLUME, ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'],
                 ArrowRight: ['right'], Enter: ['select'], Space: ['select'], Escape: ['power'],
                 KeyH: ['power'], KeyP: ['power'], End: ['power'] },
-    help: [['Arrows', 'Up, Down, Left, Right'],
+    help: [['Arrows', 'The ring'],
            ['Enter', 'Center'],
            ['Esc', 'Power: a tap is home'],
            ['+ −', 'Volume']],
+    tips: [['Home', 'Tap Power'],
+           ['Off', 'Hold Power']],
   },
   'ts28': {
     title: 'TS28',
@@ -156,12 +161,13 @@ export const PLAYERS = {
            ['M', 'Menu'],
            ['+ −', 'Volume'],
            ['P', 'Power']],
+    tips: SWIPES,
   },
 };
 
 // The touch players' other flavor: the same player, but with a card of its own
 for (const id of ['yp3-t28m', 'ts28'])
-  PLAYERS[id + '-vanilla'] = { ...PLAYERS[id], runs: id,
+  PLAYERS[id + '-vanilla'] = { ...PLAYERS[id], runs: id, tips: [],
     flavor: { title: 'Vanilla', about: "Rockbox's own touch and themes, without our additions" } };
 
 // The player itself, for one of its flavors

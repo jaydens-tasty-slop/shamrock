@@ -4,7 +4,8 @@
 [hidden] { display: none !important; }
 /* The page never scrolls, zooms or selects; only the sheets scroll. */
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
-body { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg);
+body { position: fixed; inset: 0; display: flex; flex-direction: column; color: var(--fg);
+  background: linear-gradient(170deg, color-mix(in srgb, var(--body, var(--bg)), #fff 9%), var(--body, var(--bg)) 45%, color-mix(in srgb, var(--body, var(--bg)), #000 18%)) fixed;
   font: 16px/1.35 system-ui, -apple-system, sans-serif; touch-action: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%;
   padding: var(--top) var(--right) var(--bottom) var(--left); }
@@ -40,22 +41,21 @@ header svg { width: 24px; height: 24px; fill: currentColor; }
 #card-note { position: absolute; z-index: 1; top: calc(var(--top) + 54px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); min-height: 44px;
   padding: 8px 14px; background: #33443a; border: 1px solid #4d6256; border-radius: 14px; font-size: .85rem; line-height: 1.3; box-shadow: 0 4px 16px #0008; }
 
-/* The player: its screen on the stage, its keys below, one body around them */
-#player { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 12px;
-  margin: 0 6px 6px; padding: 10px 11px 14px; border-radius: calc(var(--radius) + 8px); border: 1px solid var(--edge);
-  background: linear-gradient(170deg, color-mix(in srgb, var(--body), #fff 9%), var(--body) 45%, color-mix(in srgb, var(--body), #000 18%)); box-shadow: inset 0 1px 0 #ffffff1a; }
+/* The whole page is the player: its body's color, the screen on the stage and
+   the keys below it. */
+#player { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 8px; }
 /* until there is a player to show */
 .loading #bezel, .loading .edge { visibility: hidden; }
 #stage { position: relative; flex: 1; min-height: 0; min-width: 0; display: grid; place-items: center; }
-#bezel { position: relative; background: #000; line-height: 0; box-shadow: 0 0 0 3px #000, 0 0 0 4px var(--edge, #444); border-radius: 2px; }
+#bezel { position: relative; background: #000; line-height: 0; box-shadow: 0 0 0 3px #000; border-radius: 2px; }
 /* A touch player's front is glass: room around the screen for swipes from its
    edges to start in, with a grip where they do. */
-.edge { display: none; position: absolute; pointer-events: none; border-radius: 2px; background: #5d6b63; }
-.touch #stage { background: #060807; border-radius: 16px; box-shadow: inset 0 0 0 1px #ffffff14; padding: 30px 14px; }
+.touch #stage { background: #060807; box-shadow: 0 -1px 0 #ffffff14, 0 1px 0 #ffffff14; padding: 27px 5px; }
 .touch #bezel { box-shadow: 0 0 0 1px #ffffff1c; }
+.edge { display: none; position: absolute; pointer-events: none; border-radius: 2px; background: #5d6b63; }
 .touch .edge { display: block; }
 .edge.top, .edge.bottom { left: calc(50% - 22px); width: 44px; height: 4px; }
-.edge.top { top: 13px; } .edge.bottom { bottom: 13px; }
+.edge.top { top: 11px; } .edge.bottom { bottom: 11px; }
 .edge.left { top: calc(50% - 22px); height: 44px; left: 5px; width: 4px; }
 #screen { display: block; image-rendering: pixelated; touch-action: none; }
 #screen.smooth { image-rendering: auto; }
@@ -63,7 +63,7 @@ header svg { width: 24px; height: 24px; fill: currentColor; }
   background: #0a100d; border: 0; line-height: 1.3; padding: 12px; overflow-wrap: anywhere; }
 #start.over { background: #060c09b8; }
 #start.go::before { content: ""; width: 64px; height: 64px; border-radius: 50%; margin-bottom: 4px;
-  background: conic-gradient(from 60deg at 72% 50%, #0000 0 180deg, #06150c 0 240deg, #0000 0) 54% 50% / 0 0 no-repeat, var(--accent); }
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M25 19l22 13-22 13z' fill='%2306150c'/%3E%3C/svg%3E"); }
 #start b { font-size: 1.25rem; color: var(--accent); }
 #start span { color: #b4c1b9; font-size: .85rem; }
 #start.error b { color: var(--warn); }
@@ -72,16 +72,20 @@ progress { width: 70%; accent-color: var(--accent); }
 #controls { flex: none; width: 100%; }
 .key { background: #ffffff14; border: 1px solid #ffffff26; border-radius: 14px; min-height: 52px; min-width: 44px; padding: 0 4px; font-weight: 600; font-size: .95rem; box-shadow: 0 1px 2px #0006; }
 .key.down, .pad .down { background: var(--accent); color: #06150c; }
-/* The ring in the middle, the other keys in the corners it leaves */
-.ring { display: grid; grid-template-columns: minmax(0, 1fr) 200px minmax(0, 1fr); gap: 10px; height: 200px; }
+/* The ring in the middle, the other keys in the corners it leaves. Its size
+   grows up to --ring-most (app.js) with what the screen leaves. */
+.ring { --ring: 200px; --ring-most: 250px; display: grid; grid-template-columns: minmax(0, 1fr) var(--ring) minmax(0, 1fr); gap: 8px; height: var(--ring); padding: 0 8px; }
+.ring.alone { --ring-most: 300px; }
 .ring .side { display: flex; flex-direction: column; justify-content: space-between; }
-.row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* One row, so that the screen has the height */
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; padding: 0 8px; }
 .row .side { display: contents; }
-.pad { position: relative; width: 200px; height: 200px; border-radius: 50%; background: #ffffff14; border: 1px solid #ffffff26; touch-action: none; flex: none; overflow: hidden; box-shadow: 0 1px 3px #0006; }
-.pad i { position: absolute; font-style: normal; font-size: 1.15rem; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; pointer-events: none; white-space: nowrap; }
-.pad .up { top: 4px; left: 75px; } .pad .downkey { bottom: 4px; left: 75px; }
-.pad .left { left: 4px; top: 75px; } .pad .right { right: 4px; top: 75px; }
-.pad .center { left: 61px; top: 61px; width: 76px; height: 76px; background: var(--body); border: 1px solid #ffffff26; font-size: 1.3rem; }
+.row .key { min-height: 60px; }
+.pad { position: relative; border-radius: 50%; background: #ffffff14; border: 1px solid #ffffff26; touch-action: none; overflow: hidden; box-shadow: 0 1px 3px #0006; }
+.pad i { position: absolute; width: 24%; height: 24%; font-style: normal; font-size: 1.25rem; display: grid; place-items: center; border-radius: 50%; pointer-events: none; white-space: nowrap; }
+.pad .up { top: 3%; left: 38%; } .pad .downkey { bottom: 3%; left: 38%; }
+.pad .left { left: 3%; top: 38%; } .pad .right { right: 3%; top: 38%; }
+.pad .center { left: 31%; top: 31%; width: 38%; height: 38%; background: var(--body); border: 1px solid #ffffff26; font-size: 1.4rem; }
 #help { display: none; }
 
 dialog { width: min(100%, 520px); max-width: none; max-height: 88dvh; margin: auto auto 0; border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0;
@@ -144,6 +148,9 @@ input[role=switch]::before { content: ""; position: absolute; top: 2px; left: 2p
 input[role=switch]:checked { background: #2f9e58; }
 input[role=switch]:checked::before { transform: translateX(20px); }
 label.item { cursor: pointer; }
+#tips dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 4px 0 12px; font-size: .92rem; }
+#tips dd { margin: 0; color: var(--dim); }
+#tips b { font-weight: 500; }
 .warn { color: var(--warn); font-size: .85rem; margin: 4px 0; }
 .fine { color: var(--dim); font-size: .8rem; margin: 6px 0; }
 .fine a { color: var(--accent); }
@@ -175,55 +182,60 @@ fieldset:disabled { opacity: .5; }
 .embed:not(.on), .embed:not(.on) * { touch-action: pan-y !important; }
 html:has(> .embed:not(.on)), .embed:not(.on) { overscroll-behavior: auto; }
 
-/* A phone inside Safari's bars: less around the screen, not a smaller one */
-@media (max-height: 720px) and (orientation: portrait) {
-  #player { gap: 9px; padding: 7px 9px 8px; }
-  .row:has(:nth-child(3)) { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-}
 /* A short window (a phone on its side): the screen in the middle, keys under
    both thumbs, the names and buttons in the corners above them. */
 @media (max-height: 480px) and (orientation: landscape) {
-  header { position: absolute; z-index: 1; top: var(--top); left: calc(var(--left) + 6px); right: calc(var(--right) + 6px); pointer-events: none; }
+  header { position: absolute; z-index: 1; top: var(--top); left: var(--left); right: var(--right); pointer-events: none; }
   header button { pointer-events: auto; }
   #open-picker { max-width: 150px; }
-  #status { right: auto; max-width: 230px; }
-  #player { display: grid; grid-template-columns: minmax(206px, 1fr) auto minmax(206px, 1fr); gap: 8px; margin: 4px 6px; padding: 0 8px; }
+  #status { right: auto; max-width: 210px; }
+  #player { display: grid; grid-template-columns: minmax(206px, 1fr) auto minmax(206px, 1fr); gap: 8px; padding: 0; }
   .measuring #player { grid-template-columns: 206px 1fr 206px; }
   #stage { grid-area: 1 / 2; }
-  .touch #stage { padding: 12px 18px; border-radius: 0; box-shadow: none; }
-  .edge.top { top: 4px; } .edge.bottom { bottom: 4px; } .edge.left { left: 9px; }
-  #controls { display: contents; }
-  .ring .pad { grid-area: 1 / 1; align-self: end; justify-self: center; margin-bottom: 14px; }
-  .ring .side { grid-area: 1 / 3; align-self: end; gap: 12px; width: 86px; height: 200px; margin-bottom: 14px; justify-content: center; }
-  .ring .right { justify-self: end; } .ring .left { justify-self: start; margin-left: 12px; }
+  .touch #stage { padding: 12px 18px; }
+  .edge.top { top: 4px; } .edge.bottom { bottom: 4px; } .edge.left { left: 7px; }
+  #controls { display: contents; --ring: 206px; --ring-most: 0px; }
+  .pad { grid-area: 1 / 1; align-self: end; justify-self: center; width: var(--ring); height: var(--ring); margin-bottom: 8px; }
+  .alone .pad { grid-area: 1 / 3; }
+  .ring .side { grid-area: 1 / 3; align-self: end; gap: 12px; width: 86px; height: var(--ring); margin-bottom: 8px; justify-content: center; }
+  .ring .right { justify-self: end; margin-right: 8px; } .ring .left { justify-self: start; margin-left: 8px; }
   .row .side { display: flex; flex-direction: column; justify-content: center; gap: 12px; width: 104px; grid-area: 1 / 3; justify-self: center; padding-top: 44px; }
   .row .left { grid-area: 1 / 1; }
 }
-/* Desktop: the player at its own size, and the keyboard's keys beside it. */
+/* Desktop: the player at its own size on a dark page, and the keyboard's keys beside it. */
 @media (min-width: 700px) and (min-height: 600px) {
   body { display: grid; grid-template: auto minmax(0, 1fr) auto / 1fr auto 1fr; }
+  body:not(.embed) { background: var(--bg); }
   header { grid-column: 1 / -1; }
-  #player { grid-area: 2 / 2; align-self: center; margin: 0 0 16px; padding: 22px 26px; gap: 22px; border-radius: var(--radius); }
+  #player { grid-area: 2 / 2; align-self: center; margin: 0 0 16px; padding: 22px 26px; gap: 22px; border-radius: var(--radius);
+    background: linear-gradient(170deg, color-mix(in srgb, var(--body), #fff 9%), var(--body) 45%, color-mix(in srgb, var(--body), #000 18%)); box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 0 #ffffff14; }
+  .loading #player { visibility: hidden; }
   #stage { flex: none; }
+  .touch #stage { padding: 26px 16px; border-radius: 16px; box-shadow: inset 0 0 0 1px #ffffff14; }
   .measuring #player { align-self: stretch; }
   .measuring #stage { flex: 1; }
-  #controls { width: 340px; align-self: center; }
+  #controls { width: 340px; align-self: center; --ring-most: 0px; }
+  .ring { padding: 0; } .ring.alone { --ring: 250px; }
+  .row { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0; }
+  .row .key { min-height: 52px; }
   #help { display: block; grid-area: 3 / 1 / 4 / 4; justify-self: center; margin: 0 0 14px; }
-  #help dl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+  #help dl { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; margin: 0; }
   #help dd { margin: 0 12px 0 0; }
   #demo { grid-area: 3 / 1 / 4 / 4; }
   dialog:not(#card-dialog) { margin: auto; border-radius: 18px; border-bottom: 1px solid var(--line); }
 }
 @media (min-width: 1100px) and (min-height: 600px) {
-  body { grid-template-columns: minmax(230px, 1fr) auto minmax(230px, 1fr); }
-  .measuring:not(.demo, .embed) { grid-template-columns: 230px minmax(0, 1fr) 230px; }
+  body:not(.demo, .embed) { grid-template-columns: minmax(0, 1fr) auto minmax(256px, 1fr); }
+  .measuring:not(.demo, .embed) { grid-template-columns: 0 minmax(0, 1fr) 256px; }
   #help { grid-area: 2 / 3; justify-self: start; align-self: center; width: 214px; margin: 0 0 16px 28px; }
   #help dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; }
   #help dd { margin: 0; }
 }
 /* Too low a window for the keys under a screen of a good size */
 @media (min-width: 900px) and (min-height: 600px) and (max-height: 900px) {
-  #player { flex-direction: row; gap: 28px; }
+  #player { flex-direction: row; gap: 28px; margin-bottom: 10px; padding-block: 14px; }
+  .touch #stage { padding: 19px 16px; }
+  .edge.top { top: 8px; } .edge.bottom { bottom: 8px; }
 }
 #help { color: var(--dim); font-size: .85rem; }
 kbd { display: inline-block; padding: 1px 8px; border: 1px solid #3a4a41; border-bottom-width: 2px; border-radius: 6px; font: inherit; font-size: .8rem; color: var(--fg); white-space: nowrap; }
@@ -236,13 +248,3 @@ kbd { display: inline-block; padding: 1px 8px; border: 1px solid #3a4a41; border
 #kept button.delete { color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
-/* TODO(cleanup): layout B, to compare; ?layout=b */
-@media (orientation: portrait) and (max-width: 699px) {
-  .layout-b { background: linear-gradient(170deg, color-mix(in srgb, var(--body), #fff 9%), var(--body) 45%, color-mix(in srgb, var(--body), #000 18%)); }
-  .layout-b #player { margin: 0; padding: 0 0 10px; border: 0; background: none; box-shadow: none; }
-  .layout-b #bezel { box-shadow: 0 0 0 3px #000; }
-  .layout-b .touch #stage { border-radius: 0; box-shadow: 0 -1px 0 #ffffff14, 0 1px 0 #ffffff14; }
-  .layout-b .row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; padding: 0 8px; }
-  .layout-b .row .key { min-height: 60px; }
-  .layout-b .ring { padding: 0 10px; }
-}
