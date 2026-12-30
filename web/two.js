@@ -12,7 +12,7 @@ for (const as of [1, 2]) {
   q.set('embed', ''); q.set('as', as);
   frame.src = './?' + q;
   frame.title = names[as - 1];
-  frame.allow = 'autoplay; cross-origin-isolated';
+  frame.allow = 'autoplay; cross-origin-isolated; microphone';
   document.querySelector('main').append(frame);
 }
 

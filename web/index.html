@@ -25,6 +25,7 @@
 <button id="card-note" type="button" hidden></button>
 <main id="player">
   <div id="stage">
+    <div id="mic" role="status" hidden><p id="mic-text"></p><button type="button" id="mic-allow" hidden>Allow</button><button type="button" id="mic-close" aria-label="Close">✕</button></div>
     <i class="edge top"></i><i class="edge bottom"></i><i class="edge left"></i>
     <div id="bezel">
       <canvas id="screen"></canvas>
@@ -85,6 +86,8 @@
   <section><h2>Speed</h2>
     <label class="item"><span><b>Show speed</b></span><input type="checkbox" role="switch" id="show-speed"></label>
     <div class="item"><span><b>Is this device fast enough?</b></span><button type="button" id="speed-test">Test</button></div></section>
+  <section><h2>Microphone</h2>
+    <p class="fine">A player that records hears this device's microphone, and only while it records. The sound stays on this device.</p></section>
   <section><h2>About</h2>
     <p class="fine">Shamrock is unofficial and isn't part of the Rockbox project. GPL-2.0-or-later, derived in part from other emulators: <a href="https://github.com/jaydens-tasty-slop/shamrock/blob/main/THIRD-PARTY.md" target="_blank" rel="noopener">credits</a>, <a href="https://github.com/jaydens-tasty-slop/shamrock" target="_blank" rel="noopener">source</a>.<span> The test music has <a id="extras-credits" target="_blank" rel="noopener">credits of its own</a>.</span></p></section>
 </dialog>

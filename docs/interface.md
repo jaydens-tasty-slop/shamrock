@@ -6,7 +6,7 @@ runs in a worker; the calls below are for the page's main thread.
 
 ```js
 const emu = await createEmulator({ player, file: { name, bytes, once }, extras, open, card,
-                                   settings, air, onAudio, onStatus, onExit });
+                                   settings, air, onAudio, onMicrophone, onStatus, onExit });
 ```
 
 - `player`: `"yp3"`, `"yp3-t28m"`, `"yp4"`, `"m7"`, `"d30"`, `"ts17"` or `"ts28"`.
@@ -31,6 +31,8 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
 - `onExit({ reason })`: `"power off"`, or a crash or fault in words.
 - `onAudio(samples, rate)`: interleaved stereo Int16Array, any chunk size and
   rate. The page buffers and resamples.
+- `onMicrophone(on)`: the player begins or stops to listen to its microphone (its converter
+  runs). The page opens this device's then, and only then: `web/microphone.js`.
 - It rejects with an Error whose message can be shown to the user.
 
 Methods:
@@ -53,6 +55,10 @@ Methods:
   is its working speed.
 - `headset(on)`: a Bluetooth headset beside the player; `stats().headset` is 0 without it,
   1 while it waits, 2 linked, 3 playing. Its sound comes by `onAudio`.
+- `microphone(samples, rate)`: what this device's microphone hears, a mono Int16Array of any size,
+  as it comes; the buffer is moved. The player hears it some 30 ms later, or silence if nothing
+  comes, and never more than 120 ms later: what a slow host can't keep up with is left out. Rate 0
+  ends it.
 - `pause()`, `resume()`, `stop()`.
 - `saveCard()`: a promise of what was written to the card since the last call:
   `[{ index, bytes }]`, 64 KiB pieces. Often empty.
@@ -72,6 +78,9 @@ player first.
   time. It works with every build that has the plugin; without it the page says so.
 - `&embed`: the player and its keys alone, for an `<iframe>` in any site's page. 340 x 600
   pixels hold every player. Nothing but the page and the build list is loaded before the tap.
+  A player that is to record there needs `allow="microphone"` on the `<iframe>`.
+- `&echo=on` or `off`: the browser's echo cancellation on the microphone. Without it, on for an
+  iPhone or iPad, whose playback would move to the earpiece, and off elsewhere.
 
 - `two.html` with the same `build`, `player` and `open`: two players side by side. `&player2=`: the
   right one, if it is another. In its frames `&as=1` and `&as=2` give each its own card.

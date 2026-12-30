@@ -6,6 +6,7 @@
 #include "bench.h"
 #include "btc.h"
 #include "headset.h"
+#include "mic.h"
 #include "panel.h"
 #include "sbc.h"
 #include "session.h"
@@ -68,6 +69,7 @@ const char *EXPORT(start)(const char *player, double wall_epoch)
     if (error)
         return error;
     s.m->audio = on_audio;
+    s.m->mic = mic_live();
     view = malloc(s.m->panel->width * s.m->panel->height * sizeof *view);
     return NULL;
 }
@@ -152,6 +154,13 @@ unsigned EXPORT(audio_take)(void)
     unsigned n = audio_n;
     audio_n = 0;
     return n;
+}
+
+/* Does the player listen to its microphone? And what that hears, as it comes */
+int EXPORT(mic_on)(void) { return s.m->mic_on; }
+void EXPORT(mic_in)(const int16_t *mono, unsigned n, unsigned rate)
+{
+    mic_feed(s.m->mic, mono, n, rate);
 }
 
 /* Bluetooth, for a player that has it. The other players are other instances: the

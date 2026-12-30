@@ -119,7 +119,7 @@ function again(ms) {
 }
 
 function report() {
-  const m = { type: 'tick', stats: { instructions: x.instructions(), guestMs: x.guest_ms(),
+  const m = { type: 'tick', listens: !!x.mic_on(), stats: { instructions: x.instructions(), guestMs: x.guest_ms(),
                                      idleMs: x.idle_ms(), underruns, percent, headset: x.headset_doing() } };
   const move = [];
   const p = x.frame();
@@ -137,6 +137,15 @@ function report() {
     move.push(m.audio.buffer);
   }
   postMessage(m, move);
+}
+
+// What the microphone hears waits in the emulator, which keeps it short (emu/mic.c).
+function listen({ samples, rate }) {
+  if (!x || !running && rate) return;
+  const p = x.shamrock_alloc(samples.byteLength || 1);
+  bytes(p, samples.byteLength).set(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+  x.mic_in(p, samples.length, rate);
+  x.shamrock_dealloc(p);
 }
 
 // A host too slow for the player gets a player with a slower CPU: its menus lag,
@@ -248,6 +257,7 @@ onmessage = async ({ data: m }) => {
       case 'start': await start(m); break;
       case 'speedTest': await speedTest(); break;
       case 'key': case 'touch': input(m); break;
+      case 'microphone': listen(m); break;
       case 'headset': x.headset_on(m.on); break;
       case 'pause': running = false; break;
       case 'resume': resume(); break;

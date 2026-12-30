@@ -34,3 +34,20 @@ class Player extends AudioWorkletProcessor {
   }
 }
 registerProcessor('player', Player);
+
+// What the device's microphone hears, in pieces of 16-bit samples
+const PIECE = 512;
+class Microphone extends AudioWorkletProcessor {
+  constructor() { super(); this.piece = new Int16Array(PIECE); this.n = 0; this.port.onmessage = () => { this.over = true; }; }
+  process([[heard]]) {
+    if (!heard || this.over) return !this.over;
+    for (const v of heard) {
+      this.piece[this.n++] = Math.max(-32768, Math.min(32767, Math.round(v * 32768)));
+      if (this.n < PIECE) continue;
+      this.port.postMessage(this.piece, [this.piece.buffer]);
+      this.piece = new Int16Array(PIECE); this.n = 0;
+    }
+    return true;
+  }
+}
+registerProcessor('microphone', Microphone);

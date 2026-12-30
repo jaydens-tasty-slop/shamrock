@@ -6,6 +6,7 @@ import { openBuilds, openPlayers, setUpPicker, shortName } from './picker.js';
 import { realScale, setUpRealSize } from './real-size.js';
 import { openSpeedTest } from './speed-test.js';
 import { CardKeeper, cardName, loadCard } from './card.js';
+import { createMicrophone, playbackOnly } from './microphone.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -143,25 +144,42 @@ setInterval(() => {
 
 // ---- Sound -----------------------------------------------------------------
 
-let audio = null, node = null;
+let audio = null, node = null, worklet = null;
 // Has to be called inside a tap: Safari starts sound only then.
 function unlockAudio() {
-  if (navigator.audioSession) navigator.audioSession.type = 'playback';   // play with the ring switch on silent
+  playbackOnly();
   if (!audio) {
     audio = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
     if (audio.audioWorklet)
-      audio.audioWorklet.addModule('audio-worklet.js').then(() => {
+      worklet = audio.audioWorklet.addModule('audio-worklet.js').then(() => {
         node = new AudioWorkletNode(audio, 'player', { numberOfInputs: 0, outputChannelCount: [2] });
         node.connect(audio.destination);
-      }).catch(e => console.warn('No sound:', e));
+        return audio;
+      });
+    worklet?.catch(e => console.warn('No sound:', e));
   }
   if (audio.state !== 'running') audio.resume().catch(() => {});
 }
+// iOS may stop the sound when the microphone opens or closes
+addEventListener('pointerup', () => { if (emu && !paused && audio && audio.state !== 'running') audio.resume().catch(() => {}); });
 function onAudio(samples, rate) {
   if (!node) return;
   const copy = samples.slice();         // the emulator may reuse its buffer
   node.port.postMessage({ samples: copy, rate }, [copy.buffer]);
 }
+
+// The stage has the line on the microphone: it shows in a frame, too.
+const microphone = createMicrophone({
+  context: () => worklet ?? Promise.reject(new Error('no sound')),
+  feed: (samples, rate) => emu?.microphone?.(samples, rate),
+  show(text, allow = null) {
+    $('mic').hidden = !text;
+    $('mic-text').textContent = text;
+    $('mic-allow').hidden = !allow;
+    $('mic-allow').onclick = allow && (() => { unlockAudio(); allow(); });
+  },
+});
+$('mic-close').addEventListener('click', () => { $('mic').hidden = true; });
 
 // ---- Keys ------------------------------------------------------------------
 
@@ -520,6 +538,7 @@ async function start() {
       player: PLAYERS[job.playerId].runs ?? job.playerId, file, card, extras: more, open: job.open,
       settings: AS ? ['bluetooth: on'] : [], air: await seat,
       onAudio: (s, r) => live() && !paused && onAudio(s, r),
+      onMicrophone: on => live() && microphone.want(on),
       onStatus: s => live() && !emu && overlay('Loading', s.stage, { progress: s.progress ?? 0 }),
       onExit: ({ reason }) => live() && ended(reason),
     });
@@ -560,6 +579,7 @@ let letGo = Promise.resolve();
 function stopPlayer() {
   const e = emu, k = keeper;
   emu = null; keeper = null; paused = false;
+  microphone.want(false, true);
   if (e) letGo = (async () => { await k?.stop(); e.stop(); })();
 }
 
@@ -580,6 +600,7 @@ function setPaused(on) {
   releaseAll();
   paused = on;
   on ? emu.pause() : emu.resume();
+  microphone.hold(on);
   if (on) keeper?.save();
   node?.port.postMessage({ flush: true });
   showRunning();
@@ -718,6 +739,7 @@ $('reset-card').addEventListener('click', async () => {
   if (!resetAsked) { askReset(true); return; }
   const k = keeper, e = emu, same = current;
   emu = keeper = null; paused = false;
+  microphone.want(false, true);
   letGo = (async () => { try { await k.reset(); } finally { e.stop(); } })();
   let failed = false;
   await letGo.catch(err => { failed = true; console.warn('The card was not reset:', err); });

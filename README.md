@@ -27,7 +27,11 @@ client on this PC, Linux's own among them, with Rockbox's USB stack and driver a
 (`docs/usb.md`).
 
 The radio (not on the YP4 and the M7) finds a few stations that don't exist, each playing a few notes
-(`test/radio.py`). Not there: the microphone (it records silence).
+(`test/radio.py`). The microphone works in Rockbox's recording screen on every player
+(`test/microphone.py`; of the YP4, the M7 and the D30 with a build that records): it hears this
+computer's or phone's own, open only while the player records, or a WAV file (`mic=`). A
+player's own noise, and how loud its microphone really is, are not there: at Rockbox's default
+gain the sound is recorded as loud as it comes.
 
 The TS17 and the TS28 have Bluetooth: two of them find each other, side by side on the page or
 in the headless program, and there is a headset to stream to (`docs/bluetooth.md`). The others don't have it yet.
@@ -106,6 +110,7 @@ player's `--flavour vanilla` too; `--note` says what is new in it.
     test/card_file.py PLAYER PACKAGE   # the card's image, written again over an older one
     test/sound.py PLAYER PACKAGE    # decoded sound against ffmpeg's (numpy)
     test/radio.py PLAYER PACKAGE    # the radio: scan, seek, names, sound, a song after it
+    test/microphone.py PLAYER PACKAGE   # a WAV file into Rockbox's recording screen, sample for sample (mtools)
     test/playlist.py PLAYER PACKAGE FOLDER   # the test files from the first song to the last
     test/gestures.py PLAYER PACKAGE # taps, drags and swipes on a touch player
     test/window.py PLAYER PACKAGE   # the window, without a screen or a speaker (Pillow)
@@ -122,6 +127,8 @@ player's `--flavour vanilla` too; `--note` says what is new in it.
     node test/real.mjs              # the page with a real build (Chromium)
     node test/touch.mjs PLAYER PACKAGE    # the page with a touch player's build
     node test/two.mjs PACKAGE             # two players side by side: Pong by Bluetooth
+    node test/microphone.mjs PACKAGE      # the page's microphone: asked for, recorded, off again (a YP3's)
+    node test/talkie.mjs PACKAGE          # two players side by side talk with Rockie Talkie
     node test/headset.mjs PACKAGE         # music to the page's Bluetooth headset, from the menus
     node test/edges.mjs webkit PLAYER PACKAGE   # swipes from beside the screen (or chromium), ten of each
     node test/chords.mjs PACKAGE    # two fingers and long presses on the YP3's ring

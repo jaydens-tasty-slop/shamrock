@@ -57,6 +57,13 @@ header svg { width: 24px; height: 24px; fill: currentColor; }
 .edge.top, .edge.bottom { left: calc(50% - 22px); width: 44px; height: 4px; }
 .edge.top { top: 11px; } .edge.bottom { bottom: 11px; }
 .edge.left { top: calc(50% - 22px); height: 44px; left: 5px; width: 4px; }
+/* A word about the microphone, over the picture's top */
+#mic { position: absolute; z-index: 2; top: 6px; left: 6px; width: clamp(100% - 12px, 290px, 100vw - 12px); max-width: 400px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px;
+  padding: 6px 6px 6px 12px; background: #33443a; border: 1px solid #4d6256; border-radius: 14px; font-size: .85rem; line-height: 1.3; box-shadow: 0 4px 16px #0008; }
+#mic[hidden] { display: none; }
+#mic p { flex: 1 1 130px; margin: 0; }
+#mic button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: none; }
+#mic #mic-allow { background: var(--accent); color: #06150c; font-weight: 600; }
 #screen { display: block; image-rendering: pixelated; touch-action: none; }
 #screen.smooth { image-rendering: auto; }
 #start { position: absolute; inset: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;

@@ -4,11 +4,12 @@
 const SLOW_MS = 25;             // apart: fewer than 50 refreshes a second
 const LONGEST_QUEUE = 60;       // refreshes
 
-export async function createEmulator({ player, file, extras, open, card, settings, air, onAudio, onStatus, onExit }) {
+export async function createEmulator({ player, file, extras, open, card, settings, air, onAudio, onMicrophone, onStatus, onExit }) {
   const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
   let totals = { instructions: 0, guestMs: 0, idleMs: 0, underruns: 0, percent: 100, headset: 0 };
   const pictures = [];          // not shown yet
   let asked = 0, waited = 0;
+  let listens = false;
   let started = false, ended = false, saves = [];
 
   const end = reason => {
@@ -34,6 +35,7 @@ export async function createEmulator({ player, file, extras, open, card, setting
           break;
         case 'tick':
           totals = m.stats;
+          if (m.listens !== listens) onMicrophone?.(listens = m.listens);
           if (m.frame) pictures.push(m.frame);
           if (m.audio) onAudio(m.audio, m.rate);
           break;
@@ -62,6 +64,8 @@ export async function createEmulator({ player, file, extras, open, card, setting
     touch(id, x, y, down, at = performance.now()) { worker.postMessage({ type: 'touch', id, x, y, down, at }); },
     // a Bluetooth headset beside the player; stats().headset: 1 it waits, 2 linked, 3 it plays
     headset(on) { worker.postMessage({ type: 'headset', on }); },
+    // What this device's microphone hears, 16-bit mono as it comes; rate 0: that is all
+    microphone(samples, rate) { worker.postMessage({ type: 'microphone', samples, rate }, [samples.buffer]); },
     stats: () => totals,
     pause() { worker.postMessage({ type: 'pause' }); },
     resume() { worker.postMessage({ type: 'resume' }); },
