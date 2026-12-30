@@ -64,12 +64,15 @@ struct machine {
      * function there does (r: the registers), and it returns. NULL: a fault. */
     bool (*trap)(struct machine *, uint32_t addr, uint32_t *r);
 
+    struct mic *mic;                /* the host's: what the microphone hears; NULL: nothing */
+
     /* outputs */
     struct panel *panel;
     struct sdcard *card;
     struct usb_port *usb;           /* NULL: not modelled */
     struct btc *bt;                 /* its Bluetooth controller; NULL: the same */
     unsigned brightness;            /* 0..100 */
+    bool mic_on;                    /* it records from its microphone */
     void (*audio)(void *ctx, const int16_t *stereo, unsigned frames, unsigned rate);
     void (*log)(void *ctx, const char *text);
     void *ctx;

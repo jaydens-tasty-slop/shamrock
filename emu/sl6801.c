@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "mic.h"
 #include "musb.h"
 #include "panel.h"
 #include "sdcard.h"
@@ -68,6 +69,7 @@ struct sl6801 {
     bool pmu_key_down, cable;
     uint64_t dac_end;               /* when the DAC's FIFO last ran dry */
     uint64_t adc_end;               /* when the ADC's last transfer was full */
+    struct capture heard;           /* the microphone's, until then */
     int64_t rtc_offset;             /* s, from the wall clock */
     uint32_t rtc_time;              /* written, waiting for the date */
 };
@@ -170,6 +172,47 @@ static unsigned sample_rate(struct sl6801 *s, uint32_t control)
     return r ? r : 44100;
 }
 
+/* ---- the ADC ---- */
+#define ADC_CONTROL 0x40009200u
+#define ADC_CHANNEL(i) (0x40009220u + 0x30u * (i))
+#define ADC_CH_ON   9u
+#define ADC_MIC     2u                  /* the microphone's channel */
+#define MIC_GAIN    0x4000900cu         /* bits 14:8 */
+
+/* The microphone's gain. A step is .5 dB, as the SL6806's maker counts it (not
+ * measured). Rockbox's default is unity here: as loud as the source is. */
+static float mic_gain(struct sl6801 *s)
+{
+    int unity = s->board->sl6806 ? 72 : 84;
+    return powf(10, (float)((int)(R(s, MIC_GAIN) >> 8 & 0x7f) - unity) / 40);
+}
+
+/* A transfer from the ADC: 16 bits from each channel, without a pause when armed
+ * again in time */
+static void adc_start(struct sl6801 *s, uint32_t dst, uint32_t n)
+{
+    struct machine *m = &s->m;
+    unsigned channels = 0;
+    for (unsigned i = 0; i < 4; i++)
+        channels += (R(s, ADC_CHANNEL(i)) & ADC_CH_ON) == ADC_CH_ON;
+    if (!channels)
+        channels = 2;
+    uint64_t from = m->now - s->adc_end < 1000 * US ? s->adc_end : m->now;
+    unsigned rate = sample_rate(s, ADC_CONTROL);
+    uint8_t *to = guest_ptr(m, dst, n);
+    if (m->mic_on) {
+        s->heard = (struct capture){ dst, n, from, channels, rate, mic_gain(s) };
+    } else if (to) {
+        if ((R(s, AUX_INPUT) & AUX_ON) == AUX_ON)
+            i2c_sound(s->i2c, from, to, n / 4, rate);
+        else
+            memset(to, 0, n);
+        guest_wrote(m, dst, n);
+    }
+    s->adc_end = from + n / 2 / channels * 1000000000ull / rate;
+    schedule(s, EV_ADC, s->adc_end);
+}
+
 static void dma_start(struct sl6801 *s, unsigned ch)
 {
     struct machine *m = &s->m;
@@ -193,22 +236,7 @@ static void dma_start(struct sl6801 *s, unsigned ch)
         s->dac_end = from + n / 4 * 1000000000ull / rate;
         schedule(s, EV_DAC, s->dac_end);
     } else if (dst != LCD_FIFO && control & DMA_DST_MEM) {
-        /* 16 bits from each channel, without a pause when armed again in time */
-        unsigned channels = 0;
-        for (unsigned i = 0; i < 4; i++)
-            channels += (R(s, 0x40009220u + 0x30u * i) & 9) == 9;
-        uint64_t from = m->now - s->adc_end < 1000 * US ? s->adc_end : m->now;
-        unsigned rate = sample_rate(s, 0x40009200u);
-        uint8_t *to = guest_ptr(m, dst, n);
-        if (to) {
-            if ((R(s, AUX_INPUT) & AUX_ON) == AUX_ON)
-                i2c_sound(s->i2c, from, to, n / 4, rate);
-            else
-                memset(to, 0, n);                   /* the microphone */
-            guest_wrote(m, dst, n);
-        }
-        s->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull / rate;
-        schedule(s, EV_ADC, s->adc_end);
+        adc_start(s, dst, n);
     }
     /* the LCD's channel waits for its controller */
 }
@@ -239,13 +267,17 @@ static bool dma_write(struct sl6801 *s, uint32_t a, uint32_t v)
 #define XFER_ADDR   0x4000910cu
 #define XFER_DONE   (1u << 8)
 #define XFER_IRQ_ON (1u << 4)
+/* The input side's has the same words, and shares its interrupt */
+#define XFER_IN     0x100u
+#define XFER_STOPPED (1u << 11)         /* the input side's answer to a stop */
 #define LEVEL_LEFT  0x40009138u
 #define LEVEL_RIGHT 0x40009158u
 
 static void xfer_line(struct sl6801 *s)
 {
-    uint32_t c = R(s, XFER_CTRL);
-    irq_line(&s->m, 30, c & XFER_DONE && c & XFER_IRQ_ON);
+    uint32_t out = R(s, XFER_CTRL), in = R(s, XFER_CTRL + XFER_IN);
+    irq_line(&s->m, 30, (out & XFER_DONE && out & XFER_IRQ_ON) ||
+                        (in & XFER_DONE && in & XFER_IRQ_ON));
 }
 
 /* .75 dB a step (measured). 0x1fe is Rockbox's 0 dB: unity here. */
@@ -290,10 +322,22 @@ static bool xfer_write(struct sl6801 *s, uint32_t a, uint32_t v)
         else if (v & 1)
             xfer_start(s);
         return true;
-    case XFER_CTRL:
-        R(s, a) = (v & ~XFER_DONE) | (R(s, a) & ~v & XFER_DONE);
+    case XFER_START + XFER_IN:
+        R(s, a) = v & ~5u;
+        if (v & 4) {
+            schedule(s, EV_ADC, NEVER);
+            s->heard.bytes = 0;
+            R(s, XFER_CTRL + XFER_IN) |= XFER_STOPPED;
+        } else if (v & 1) {
+            adc_start(s, R(s, XFER_ADDR + XFER_IN), R(s, XFER_CTRL + XFER_IN) >> 16 & ~3u);
+        }
+        return true;
+    case XFER_CTRL: case XFER_CTRL + XFER_IN: {
+        const uint32_t flags = a == XFER_CTRL ? XFER_DONE : XFER_DONE | XFER_STOPPED;
+        R(s, a) = (v & ~flags) | (R(s, a) & ~v & flags);
         xfer_line(s);
         return true;
+    }
     }
     return false;
 }
@@ -838,6 +882,10 @@ static void write_word(struct sl6801 *s, uint32_t a, uint32_t v)
     case AUDIO_PLL0:
         R(s, a) = v >> 30 ? v | 1u << 28 : v & ~(1u << 28);
         return;
+    case ADC_CHANNEL(ADC_MIC):
+        R(s, a) = v;
+        s->m.mic_on = (v & ADC_CH_ON) == ADC_CH_ON;
+        return;
     case 0x40009114u:                   /* the DAC's handshake */
         R(s, a) = v & ~2u;
         return;
@@ -892,8 +940,17 @@ static void run_events(struct machine *m)
                 dma_done(s, ch);
             break;
         case EV_ADC:
-            if ((ch = dma_channel(s, 4, 0x4000920cu)) >= 0)
+            ch = s->board->sl6806 ? 0 : dma_channel(s, 4, 0x4000920cu);
+            if (ch < 0)                 /* stopped meanwhile */
+                break;
+            if (s->heard.bytes)
+                capture_done(m, &s->heard);
+            if (s->board->sl6806) {
+                R(s, XFER_CTRL + XFER_IN) |= XFER_DONE;
+                xfer_line(s);
+            } else {
                 dma_done(s, ch);
+            }
             break;
         case EV_PMU: pmu_done(s); break;
         case EV_SLOW_CLOCK:
@@ -951,6 +1008,8 @@ static void reset(struct machine *m)
     memset(m->irq_level, 0, sizeof m->irq_level);
     m->stop = RUNNING;
     m->brightness = 0;
+    m->mic_on = false;
+    s->heard.bytes = 0;
     panel_reset(m->panel);
     s->panel_ready = false;
 

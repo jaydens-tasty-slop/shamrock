@@ -15,6 +15,7 @@
 #include "lark.h"
 #include "larkbt.h"
 #include "larkusb.h"
+#include "mic.h"
 #include "panel.h"
 #include "sdcard.h"
 
@@ -63,6 +64,7 @@ struct lark {
     bool i2c_nack;
     uint64_t dac_end;               /* when the DAC has played all it was given */
     uint64_t adc_end;               /* when the ADC's last transfer was full */
+    struct capture heard;           /* the microphone's, until then */
     int64_t rtc_offset;             /* s, from the wall clock */
     bool rtc_set;                   /* written, waiting for RUN */
 };
@@ -278,13 +280,28 @@ static void dma_done(struct lark *l, unsigned ch)
 #define DAC_0DB     0xbf
 #define DAC_FRAMES  1024u           /* what its own buffer holds */
 #define ADC_DIGCTL  0x4005c100u     /* bits 12 to 15: its channels that run */
+#define ADC_ON      0xf000u
 #define ADC_TUNER   0xa             /* 1 and 3: left and right of the boards' tuner */
+#define ADC_CH_DIGCTL(n) (0x4005c104u + 4 * (n))
+#define ADC_CTL(n)  (0x4005c130u + 4 * (n))
 
 /* The family (bit 3) of the audio PLL the DAC's clock divides */
 static unsigned sample_rate(struct lark *l)
 {
     uint32_t pll = R(l, CLK_DAC) & CLK_DAC_PLL1 ? R(l, AUDIO_PLL1) : R(l, AUDIO_PLL0);
     return pll & 8 ? 48000 : 44100;
+}
+
+/* An ADC channel's gain, as Rockbox's capture-lark.c sets it, in half dB. Its
+ * default for the microphone is unity here: as loud as the source is. */
+static float adc_gain(struct lark *l, unsigned channel)
+{
+    static const int8_t analog[16] = { -24, -18, -12, -6, 0, 6, 12, 15, 18, 21, 24, 27, 30, 33,
+                                       36, 39 };
+    enum { DEFAULT = 73, COARSE = 12, DIGITAL = 7 };
+    uint32_t ctl = R(l, ADC_CTL(channel)), digital = R(l, ADC_CH_DIGCTL(channel)) & 15;
+    int halves = analog[ctl >> 12 & 15] + COARSE * (ctl & 3) + DIGITAL * digital;
+    return powf(10, (float)(halves - DEFAULT) / 40);
 }
 
 static void play(struct lark *l, const uint8_t *p, unsigned frames)
@@ -336,14 +353,19 @@ static void dma_start(struct lark *l, unsigned ch)
         /* 16 bits from each channel, without a pause when armed again in time */
         unsigned on = R(l, ADC_DIGCTL) >> 12 & 0xf, channels = __builtin_popcount(on);
         uint64_t from = m->now - l->adc_end < 1000 * US ? l->adc_end : m->now;
-        if (p) {
+        rate = 44100;
+        if (m->mic_on) {            /* the audio PLL's family, as the driver leaves it */
+            rate = R(l, AUDIO_PLL0) & 8 ? 48000 : 44100;
+            l->heard = (struct capture){ dst, n, from, channels, rate,
+                                         adc_gain(l, __builtin_ctz(on)) };
+        } else if (p) {
             if (on == ADC_TUNER)
-                i2c_sound(l->i2c, from, p, n / 4, 44100);
+                i2c_sound(l->i2c, from, p, n / 4, rate);
             else
-                memset(p, 0, n);    /* the microphone */
+                memset(p, 0, n);
             guest_wrote(m, dst, n);
         }
-        l->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull / 44100;
+        l->adc_end = from + n / 2 / (channels ? channels : 2) * 1000000000ull / rate;
         schedule(l, EV_CAPTURE, l->adc_end);
         return;
     }
@@ -371,6 +393,7 @@ static bool dma_write(struct lark *l, uint32_t a, uint32_t v)
             l->dac_end = l->m.now;
         } else if (ch == CH_CAPTURE) {
             schedule(l, EV_CAPTURE, NEVER);
+            l->heard.bytes = 0;
         }
     }
     return true;
@@ -771,6 +794,10 @@ static void write_word(struct lark *l, uint32_t a, uint32_t v)
     case PMU_OFF:
         l->m.stop = STOP_POWER_OFF;
         return;
+    case ADC_DIGCTL:
+        R(l, a) = v;
+        l->m.mic_on = v & ADC_ON && (v & ADC_ON) != ADC_TUNER << 12;
+        return;
     case LCD_DATA:
         lcd_data(l, v);
         return;
@@ -824,7 +851,11 @@ static void run_events(struct machine *m)
             dma_done(l, CH_LCD);
             break;
         case EV_PCM: dma_done(l, CH_PCM); break;
-        case EV_CAPTURE: dma_done(l, CH_CAPTURE); break;
+        case EV_CAPTURE:
+            if (l->heard.bytes)
+                capture_done(m, &l->heard);
+            dma_done(l, CH_CAPTURE);
+            break;
         case EV_SD: sd_done(l); break;
         case EV_TE:
             if (panel_in_blank(m->panel, m->now))
@@ -871,6 +902,8 @@ static void reset(struct machine *m)
     l->i2c_queued = 0;
     l->dac_end = 0;
     l->adc_end = 0;
+    l->heard.bytes = 0;
+    m->mic_on = false;
     panel_reset(m->panel);
     larkusb_power(l->port, false, false);
     larkusb_reset(l->port);

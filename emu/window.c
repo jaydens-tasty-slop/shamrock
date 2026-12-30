@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <SDL.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "mic.h"
 #include "panel.h"
 #include "window.h"
 
@@ -10,6 +12,7 @@
 #define LATE_NS    100000000ll      /* this far behind it starts afresh: a halt, a slow PC */
 #define SOUND_MS   60               /* kept ready, against gaps */
 #define SOUND_MAX_MS 250
+#define MIC_RATE   48000
 #define ARRAY(a) (sizeof(a) / sizeof(a)[0])
 
 struct window {
@@ -25,6 +28,8 @@ struct window {
     const char *home[2];            /* the keys that Esc and H are */
     SDL_AudioDeviceID sound;
     unsigned sound_rate;
+    SDL_AudioDeviceID mic;          /* open while the player records */
+    bool listening;
     int64_t ahead;                  /* guest time less the PC's, both in ns */
 };
 
@@ -105,6 +110,8 @@ void window_close(struct window *w)
 {
     if (w->sound)
         SDL_CloseAudioDevice(w->sound);
+    if (w->mic)
+        SDL_CloseAudioDevice(w->mic);
     if (w->corner)
         SDL_DestroyTexture(w->corner);
     if (w->texture)
@@ -171,8 +178,34 @@ static void draw(struct window *w)
     SDL_RenderPresent(w->renderer);
 }
 
+/* The PC's microphone, for a player that hears it */
+static void listen(struct window *w)
+{
+    struct machine *m = w->s->m;
+    bool on = m->mic_on && mic_is_live(m->mic);
+    if (on && !w->listening) {
+        SDL_AudioSpec spec = { .freq = MIC_RATE, .format = AUDIO_S16SYS, .channels = 1,
+                               .samples = 256 };
+        w->mic = SDL_OpenAudioDevice(NULL, 1, &spec, NULL, 0);
+        if (w->mic)
+            SDL_PauseAudioDevice(w->mic, 0);
+        else
+            fprintf(stderr, "this PC's microphone: %s; the player records silence\n", SDL_GetError());
+    } else if (!on && w->mic) {
+        SDL_CloseAudioDevice(w->mic);
+        w->mic = 0;
+        if (mic_is_live(m->mic))
+            mic_feed(m->mic, NULL, 0, 0);
+    }
+    w->listening = on;
+    int16_t mono[1024];
+    for (Uint32 n; w->mic && (n = SDL_DequeueAudio(w->mic, mono, sizeof mono));)
+        mic_feed(m->mic, mono, n / sizeof *mono, MIC_RATE);
+}
+
 bool window_turn(struct window *w)
 {
+    listen(w);
     for (SDL_Event e; SDL_PollEvent(&e);) {
         switch (e.type) {
         case SDL_QUIT: w->closed = true; break;

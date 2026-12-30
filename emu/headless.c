@@ -14,6 +14,7 @@
 #include "btc.h"
 #include "gdb.h"
 #include "headset.h"
+#include "mic.h"
 #include "panel.h"
 #include "sbc.h"
 #include "session.h"
@@ -50,7 +51,7 @@ static void usage(void)
         "usage: shamrock PLAYER [package=PACKAGE.tar.xz] [flash=FLASH.bin]\n"
         "                [card=CARD.img] [mib=1024] [time=EPOCH|now] [add=/CARD/PATH=FILE]...\n"
         "                [open=PLUGIN[:/CARD/PATH]] [set=SETTING]... [gdb=PORT] [usbip=PORT]\n"
-        "                [usb=full] [window=SCALE] [and PLAYER ...]\n"
+        "                [usb=full] [window=SCALE] [mic=FILE.wav] [and PLAYER ...]\n"
         "A package gives the flash and the card; flash= and card= take their place.\n"
         "nocard=1: none is in.\n"
         "time: the player's clock at the start, seconds since 1970, local; now: this PC's,\n"
@@ -65,6 +66,8 @@ static void usage(void)
         "window: (shamrock-window) runs at the player's pace until it is closed; 0: a good\n"
         "  scale. C: the picture without the glass's round corners, and with them again.\n"
         "  step=1: no, it obeys the commands below, and `run` keeps that pace.\n"
+        "mic: what its microphone hears, over and over; silence without. In a window: this\n"
+        "  PC's own microphone, while the player records; mic=none: silence there too.\n"
         "and: another player beside it, up to %u. Their time passes together, and those with\n"
         "  Bluetooth can find each other (docs/bluetooth.md). Without gdb, usbip and window.\n"
         "commands on stdin:\n"
@@ -79,6 +82,8 @@ static void usage(void)
         "  pmu REG [VALUE]      a SmartLink player's power chip, for example 0x2e: the battery\n"
         "  cpu PERCENT          a slower CPU, 10 to 100: its clock, sound and screen keep pace\n"
         "  wav FILE | wav -  record the sound; stop\n"
+        "  mic FILE | mic -  what its microphone hears from now on, a WAV file over and\n"
+        "                    over; silence. mic: does the player listen?\n"
         "  trap ADDR FILE    the guest function there no longer runs: the text it is\n"
         "                    given (r0, r1 bytes) goes to the end of FILE\n"
         "  trap ADDR =VALUE  or it only answers VALUE\n"
@@ -209,6 +214,24 @@ static uint8_t *read_file(const char *name, size_t *n)
         exit(1);
     fclose(f);
     return d;
+}
+
+/* What a microphone hears: a file from now on, or silence (NULL) */
+static const char *set_mic(struct machine *m, const char *file)
+{
+    const char *error = NULL;
+    struct mic *mic = NULL;
+    if (file) {
+        size_t n;
+        uint8_t *d = read_file(file, &n);
+        mic = mic_file(d, n, m->now, &error);
+        free(d);
+    }
+    if (error)
+        return error;
+    mic_free(m->mic);
+    m->mic = mic;
+    return NULL;
 }
 
 static const char *fb(const char *name)
@@ -487,6 +510,16 @@ static const char *command(char *line)
             fseek(who->wav, 44, SEEK_SET);
         }
         puts("ok");
+    } else if (!strcmp(word[0], "mic") && n == 1) {
+        puts(s->m->mic_on ? "ok on" : "ok off");
+    } else if (!strcmp(word[0], "mic") && n == 2) {
+        const char *file = strcmp(word[1], "-") ? word[1] : NULL;
+        if (file && access(file, R_OK))
+            return "can't read the file";
+        const char *e = set_mic(s->m, file);
+        if (e)
+            return e;
+        puts("ok");
     } else if (!strcmp(word[0], "trap") && n == 3) {
         const char *e = set_trap(strtoul(word[1], NULL, 0), word[2]);
         if (e)
@@ -634,7 +667,7 @@ static void start_player(int argc, char **argv)
     for (int i = 2; i < argc; i++) {
         static const char *const known[] = { "package=", "flash=", "card=", "mib=",
                                              "time=", "add=/", "open=", "gdb=", "usbip=", "usb=",
-                                             "window=", "step=", "nocard=", "set=" };
+                                             "window=", "step=", "nocard=", "set=", "mic=" };
         bool found = false;
         for (size_t k = 0; k < sizeof known / sizeof *known; k++)
             found |= !strncmp(argv[i], known[k], strlen(known[k]));
@@ -709,6 +742,13 @@ static void start_player(int argc, char **argv)
     m->log = on_log;
     m->trap = on_trap;
     m->ctx = &player[players - 1];
+    value = option(argc, argv, "mic");
+    if (value && strcmp(value, "none") && (error = set_mic(m, value))) {
+        printf("error %s\n", error);
+        exit(1);
+    }
+    if (!value && option(argc, argv, "window"))
+        m->mic = mic_live();                    /* window.c feeds it */
     if (m->bt) {
         uint8_t address[6];
         memcpy(address, btc_address(m->bt), 6);
@@ -784,8 +824,10 @@ int main(int argc, char **argv)
         usbip_close(usbip);
     if (window)
         window_close(window);
-    for (unsigned i = 0; i < players; i++)
+    for (unsigned i = 0; i < players; i++) {
+        mic_free(player[i].s.m->mic);
         session_free(&player[i].s);
+    }
     headset_free(headset);
     if (headset_file)
         fclose(headset_file);
