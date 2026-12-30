@@ -128,7 +128,7 @@ static void hear_file(struct mic *mic, uint64_t at, int16_t *mono, unsigned n, u
 
 /* The sound comes by another clock than the player's, in pieces, and after a
  * hiccup there is more of it. So a little is kept, and what is left over each
- * second says whether to take it faster or slower: by .5 % at most, which
+ * second says whether to take it faster or slower: by .3 % at most, which
  * nobody hears. */
 static void hear_live(struct mic *mic, int16_t *mono, unsigned n, unsigned rate)
 {
@@ -162,7 +162,7 @@ static void hear_live(struct mic *mic, int16_t *mono, unsigned n, unsigned rate)
         mic->least = left > 0 ? left : 0;
     mic->since += n;
     if (mic->since >= rate) {
-        mic->faster = fmax(-.005, fmin(.005, ((double)mic->least / ms - mic->spare_ms) / 1000));
+        mic->faster = fmax(-.003, fmin(.003, ((double)mic->least / ms - mic->spare_ms) / 2000));
         mic->since = 0;
     }
 }
