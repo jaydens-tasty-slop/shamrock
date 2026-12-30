@@ -1,4 +1,5 @@
 // Headless Chromium and a web server for the page's tests. No packages needed.
+// CHROMIUM_FLAGS: more of its options, apart by spaces.
 import { spawn } from 'node:child_process';
 import { writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -9,7 +10,7 @@ export const browser = Object.assign(await startServer(), { failed: 0, bar: 12 }
 const BASE = browser.base;
 await mkdir(path.join(WEB, '../build'), { recursive: true });
 const prof = await mkdtemp(path.join(process.env.PROFILES || path.join(WEB, '../build'), 'chromium-'));     // up to 200 MB: not in /tmp
-const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${prof}`, 'about:blank']);
+const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', ...process.env.CHROMIUM_FLAGS?.split(' ') ?? [], `--user-data-dir=${prof}`, 'about:blank']);
 const wsUrl = await new Promise(r => { let s = ''; chrome.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) r(m[0]); }); });
 const ws = new WebSocket(wsUrl); await new Promise(r => ws.onopen = r);
 let id = 0, session; const waiting = new Map(), errors = [];
