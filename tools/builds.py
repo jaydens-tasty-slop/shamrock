@@ -12,7 +12,7 @@ Packages of one version (their MANIFEST's) are one build. A dev build
 commit are in its MANIFEST, and its note if it has one: what is new, in a few words.
 A note given here goes before that. The page starts with a small copy of each package (tools/slim.py) and
 offers the full one. extras: test music, books and videos for every player's card;
---start: the checksum of an earlier version's files.bin that this one begins with, so that
+--start: the checksum of an earlier version's file that this one begins with, so that
 who has it fetches only the rest. The newest DEV_KEEP dev builds stay, and
 an older one with a player's last package."""
 
@@ -122,6 +122,11 @@ NEEDS = {"book": ".rockbox/rocks/apps/reader.rock", "model": ".rockbox/rocks/app
          "video": VIDEO_PLAYER, "subtitles": VIDEO_PLAYER}
 
 
+# The bytes of all the files, and of an earlier version's. Not .xz inside: GitHub Pages
+# packs a .bin for a browser that takes gzip, and then a part of it is a part of that.
+FILES, START = "files.xz", "start.xz"
+
+
 def extras(args: argparse.Namespace) -> None:
     """The files of FOLDER/manifest.json one after the other in one download"""
     listed = json.loads((args.folder / "manifest.json").read_text())["files"]
@@ -129,7 +134,7 @@ def extras(args: argparse.Namespace) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     files, so_far, start = [], hashlib.sha256(), None
-    with (out / "files.bin").open("wb") as f:
+    with (out / FILES).open("wb") as f:
         for item in listed:
             data = (args.folder / "card" / item["path"]).read_bytes()
             if hashlib.sha256(data).hexdigest() != item["sha256"]:
@@ -144,14 +149,14 @@ def extras(args: argparse.Namespace) -> None:
         raise SystemExit(f"these files don't begin with {args.start}")
     shutil.copyfile(args.folder / "CREDITS.md", out / "CREDITS.md")
     credits = {"credits": str((out / "CREDITS.md").relative_to(WEB))}
-    listed = {"extras": entry(out / "files.bin") | credits | {"files": files}}
+    listed = {"extras": entry(out / FILES) | credits | {"files": files}}
     if start:
         # A page from before testFiles would fetch all of it again: it goes on with the start.
-        whole = (out / "files.bin").read_bytes()
-        (out / "start.bin").write_bytes(whole[:start["size"]])
+        whole = (out / FILES).read_bytes()
+        (out / START).write_bytes(whole[:start["size"]])
         ends = accumulate(f["size"] for f in files)
         listed = {"testFiles": listed["extras"] | {"start": start},
-                  "extras": entry(out / "start.bin") | credits | {
+                  "extras": entry(out / START) | credits | {
                       "files": [f for f, end in zip(files, ends) if end <= start["size"]]}}
     LIST.write_text(json.dumps({k: v for k, v in read().items() if k != "testFiles"} | listed, indent=1) + "\n")
     print(f"extras: {len(files)} files")

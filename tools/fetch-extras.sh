@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 tag=test-files-261231
-# the files.bin of 261223b, which this one begins with
+# the checksum of the page's file of 261223b, which this one begins with
 start=d8c7faac5a5a1e5e625b4b39be474911a8eb9ed6f32dfb103bff03ce7e8f0815
 sum=6da25fc8f6a765a687e9087e7d5f674e9ee3fdbe7e6e2334392f1058e6b7153f
 mkdir -p build/packages

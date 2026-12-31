@@ -103,7 +103,8 @@ beside `builds`: test music, books and videos in one file (`tools/builds.py extr
 `{ url, size, sha256, credits, files }`; `tools/test_videos.py` makes the videos. `testFiles`, if it
 is there, goes before `extras`, which is then the version before, for a page that doesn't know
 `testFiles`. Its `start` is that version's `{ size, sha256 }`: the file begins with it, and a page that
-has kept it fetches only the rest.
+has kept it fetches only the rest. Both end in .xz, which they are not, because GitHub Pages sends
+that type as it is.
 
 A dev build is `tools/dev_build.py`'s, published by `tools/publish_dev.sh` as a
 prerelease of this repository with the archive of its exact source. The newest

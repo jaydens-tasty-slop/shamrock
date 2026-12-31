@@ -61,7 +61,13 @@ export async function fromShelf(file, into = new Uint8Array(file.size)) {
 
 // The rest of a file, from byte AT on, in pieces as they come.
 async function* rest(address, at, size, signal) {
-  const res = await fetch(address, { signal, headers: at ? { Range: `bytes=${at}-` } : {} });
+  let res = await fetch(address, { signal, headers: at ? { Range: `bytes=${at}-` } : {} });
+  const range = res.headers.get('Content-Range') ?? '';
+  // Not the part that was asked for: GitHub Pages counts a file's packed bytes if the browser takes gzip.
+  if (res.status === 206 && (res.headers.get('Content-Encoding') || !range.startsWith(`bytes ${at}-`) || !range.endsWith(`/${size}`))) {
+    res.body?.cancel().catch(() => {});
+    res = await fetch(address, { signal, cache: 'no-store' });
+  }
   if (!res.ok) throw new Wrong(`Couldn't download the build (${res.status}).`);
   let skip = at && res.status !== 206 ? at : 0;         // a server that sends it all again
   const reader = res.body.getReader();

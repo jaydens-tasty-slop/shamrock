@@ -111,6 +111,30 @@ try {
   await visit(); await again(); server.sentOf = {}; server.spoiled = NEW;
   await start('spoiled'); await page.waitForTimeout(1000);
   check(`a wrong byte in the rest: then all is fetched, ${server.sentOf[NEW]} bytes`, server.sentOf[NEW] === rest + now.size && await only(now.sha256), [server.sentOf, await shelf()]);
+
+  await visit(); await again(); server.sentOf = {}; server.packs = true;
+  await start('github'); await page.waitForTimeout(1000);
+  check(`GitHub Pages, for a browser that takes gzip: ${server.sentOf[NEW]} bytes`, server.sentOf[NEW] === rest && await only(now.sha256), [server.sentOf, await shelf()]);
+
+  await visit(); await again(); server.packs = NEW;
+  await start('packed'); await page.waitForTimeout(1000);
+  check('a part of the packed file: then all is fetched', await only(now.sha256), [server.sentOf, await shelf()]);
+  server.packs = false;
+
+  await visit(); await again(); server.sentOf = {}; server.shifted = NEW;
+  await start('shifted'); await page.waitForTimeout(1000);
+  check(`a part that begins elsewhere: then all is fetched, ${server.sentOf[NEW]} bytes`, server.sentOf[NEW] >= now.size && await only(now.sha256), [server.sentOf, await shelf()]);
+  server.shifted = '';
+
+  // a download that was cut goes on with the packed file
+  await visit(); await page.evaluate(async () => { const s = await import('./shelf.js'); for (const e of await s.shelf()) if (!e.playerId) await s.remove(e.id); });
+  server.cut[NEW] = 5e6; server.packs = false;
+  const asked = server.requests.length;
+  await page.click('#start');
+  for (let i = 0; i < 100 && !server.requests.slice(asked).includes('/sub' + NEW); i++) await page.waitForTimeout(100);
+  server.packs = NEW;
+  await page.waitForFunction(() => document.getElementById('start').hidden, null, { timeout: 60000 }); await page.waitForTimeout(1000);
+  check('a download that was cut, and goes on with a part of the packed file', await only(now.sha256), await shelf());
 } catch (e) { failed++; console.log('files: FAIL', e.message); }
 await context.close().catch(() => {});
 await rm(profile, { recursive: true, force: true, maxRetries: 5 });
