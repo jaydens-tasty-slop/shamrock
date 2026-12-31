@@ -12,14 +12,18 @@ while read -r tag; do
     version=${tag#dev-}
     source=shamrock-dev-source-$version.tar.xz
     rm -rf "build/packages/$tag"
-    # every player's package, without the source (large, and only linked to)
-    gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' |
-    grep -v "^$source\$" > build/dev-packages
+    # every player's package, without the source (large, and only linked to). A
+    # release without it says in its notes how to get it: then the link goes there
+    gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' > build/dev-assets
+    address=https://github.com/$repo/releases/tag/$tag
+    grep -q "^$source\$" build/dev-assets &&
+        address=https://github.com/$repo/releases/download/$tag/$source
+    grep -v "^$source\$" build/dev-assets > build/dev-packages
     while read -r package; do
         gh release download "$tag" --repo "$repo" --dir "build/packages/$tag" \
             --pattern "$package" < /dev/null
     done < build/dev-packages
     python3 tools/builds.py add --dev \
-        --source "https://github.com/$repo/releases/download/$tag/$source" \
+        --source "$address" \
         "build/packages/$tag"/*.tar.xz
 done < build/dev-tags
