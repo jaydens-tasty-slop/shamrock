@@ -55,7 +55,8 @@ try {
 
   await key('Escape');
   await until('asked.length === 1', 'asked');
-  await until(`!document.getElementById('mic').hidden`, 'refused');
+  // on a busy PC the refusal takes longer than the page waits with "wants to record"
+  await until(`!document.getElementById('mic').hidden && !document.getElementById('mic-text').textContent.includes('wants to record')`, 'refused');
   check('refused by a person: a line, and no button', (await line()).startsWith('No microphone') && await js(`document.getElementById('mic-allow').hidden`), await line());
   await shot('mic-refused');
   const pause = () => js(`document.getElementById('pause').click()`);
