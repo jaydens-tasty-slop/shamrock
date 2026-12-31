@@ -248,14 +248,19 @@ function press(el, names) {
 // so narrow that a thumb meant for one side doesn't land there.
 const BETWEEN = { land: 10, stay: 20, rim: .68 };       // degrees to either side; of the radius
 const both = new Map();         // pointerId -> the two keys it came down on
+const began = new Map();        // pointerId -> the side it presses, if it came down on one
 function padKeys(el, e) {
   const r = el.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
   const far = Math.hypot(x, y) / (r.width / 2), a = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;       // clockwise from the right
   const off = Math.abs(a % 90 - 45), pair = [['right', 'down'], ['down', 'left'], ['up', 'left'], ['up', 'right']][Math.floor(a / 90)];
+  const side = ['right', 'down', 'left', 'up'][Math.round(a / 90) % 4], middle = far < .4;
+  if (e.type === 'pointerdown') began.delete(e.pointerId);
+  // A thumb that holds a side and rolls inwards doesn't press the middle
+  if (!middle && (e.type === 'pointerdown' || began.has(e.pointerId))) began.set(e.pointerId, side);
   if (e.type === 'pointerdown' && off < BETWEEN.land && far > BETWEEN.rim) both.set(e.pointerId, pair);
   if (both.get(e.pointerId)?.join() === pair.join() && off < BETWEEN.stay && far > BETWEEN.rim - .15) return pair;
   both.delete(e.pointerId);
-  return far < .4 ? ['select'] : [['right', 'down', 'left', 'up'][Math.round(a / 90) % 4]];
+  return [began.get(e.pointerId) ?? (middle ? 'select' : side)];
 }
 
 function button(label, { key, title } = {}) {

@@ -45,6 +45,15 @@ try {
     }
     check(`Home from Files, ${name}: ${good} of 5`, good === 5);
   }
+  // A thumb that rolls inwards from Down stays on Down: no long press of the center
+  const menu = await press('down'); await press('up');
+  await touch('touchStart', p.down); for (let i = 1; i <= 6; i++) { await sleep(12); await touch('touchMove', { x: p.down.x, y: p.down.y + (p.select.y - p.down.y) * i / 6 }); }
+  const held = () => js(`[...document.querySelectorAll('.pad [data-key].down')].map(e => e.dataset.key).join()`);
+  const rolled = await held(); await touch('touchEnd');
+  check('a thumb rolling from Down to the center still holds Down', rolled === 'down' && menu !== home, rolled);
+  await touch('touchStart', p.select); await sleep(100); const middle = await held(); await touch('touchMove', p.right); const out = await held(); await touch('touchEnd');
+  check('one that began at the center presses it, and Right further out', middle === 'select' && out === 'right', [middle, out]);
+  await sleep(300); for (let i = 0; i < 6 && await still() !== home; i++) { await ways['both at once'](); await sleep(300); }
   const files = await press('select'), context = await press('select', 900); await shot('chords-long');
   check('a long press of the center opens the context menu', files !== home && context !== files);
 
