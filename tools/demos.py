@@ -19,8 +19,8 @@ from pathlib import Path
 from builds import WEB, entry, read
 
 OUT = WEB / "demo"
-THE_PAGE = ("app.js audio-worklet.js card.js drawing.js icon.svg keep.js microphone.js offline.js picker.js "
-            "players.js real-size.js shelf.js speed-test.js style.css emu").split()
+THE_PAGE = ("app.js audio-worklet.js card.js drawing.js icon.svg keep.js microphone.js offline.js "
+            "picker.js players.js real-size.js shelf.js speed-test.js style.css emu").split()
 TOUCH = {"ts28", "yp3-t28m"}
 PAD = "The pad is on the screen."
 RING = "The ring is up, down, left and right, its middle OK."

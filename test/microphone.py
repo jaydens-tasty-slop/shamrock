@@ -144,7 +144,8 @@ def main() -> int:
         got = read(noise)
         seconds = len(got) / rate(noise)
         say(on == ["on", "off"], f"it listens in the recording screen only: {on}")
-        say(rate(noise) == RATE and bool((got[:, 0] == got[:, 1]).all()), "44.1 kHz, both sides the same")
+        say(rate(noise) == RATE and bool((got[:, 0] == got[:, 1]).all()),
+            "44.1 kHz, both sides the same")
         say(abs(seconds - SECONDS - .5) < 1, f"{seconds:.2f} s of about {SECONDS + .5}")
         # where in the file the middle comes from; then all of it from there. The SL6806's
         # driver is silent for the first 150 ms after it opens the input
@@ -172,7 +173,7 @@ def main() -> int:
             x = read(path)[RATE // 2:, 0]
             f = tone(x, RATE)[0]
             parts = x[:len(x) // 441 * 441].reshape(-1, 441).std(axis=1) * 2 ** .5 / .25
-            say(abs(f - 1000) < 5 and .9 < parts.min() and parts.max() < 1.1,
+            say(abs(f - 1000) < 5 and parts.min() > .9 and parts.max() < 1.1,
                 f"{f:.2f} Hz, each 10 ms of it {db(parts.min()):+.2f} to {db(parts.max()):+.2f} dB")
     return bad
 
