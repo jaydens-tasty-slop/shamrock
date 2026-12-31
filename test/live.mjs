@@ -60,7 +60,7 @@ try {
   for (const p of players) {
     await visit('?player=' + p);
     const videos = await page.evaluate(async p => (await (await fetch('builds.json')).json()).builds.find(b => b.files[p]).files[p].videos ?? false, p);
-    check(`${p}: videos are ${videos ? '' : 'not '}among the test files`, (await text('extras-title')).includes('videos') === videos, await text('extras-title'));
+    check(`${p}: videos are ${videos ? '' : 'not '}among the test files`, (await page.textContent('#extras b')).includes('videos') === videos, await page.textContent('#extras b'));
     await page.click('#start');
     await page.waitForFunction(() => document.getElementById('start').hidden || document.getElementById('start').classList.contains('error'), null, { timeout: 60000 });
     await page.waitForTimeout(9000);

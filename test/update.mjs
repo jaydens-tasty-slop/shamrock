@@ -49,7 +49,7 @@ try {
     console.log(`update: gone ${JSON.stringify(was.filter(f => !now.includes(f)))}\nupdate: new ${JSON.stringify(now.filter(f => !was.includes(f)))}`);
     const list = await page.evaluate(async () => (await fetch('builds.json')).json());
     const files = await testFiles();
-    check('the new test files are kept, and only those', files.length === 1 && files[0].whole && files[0].sha256 === list.extras.sha256, files);
+    check('the new test files are kept, and only those', files.length === 1 && files[0].whole && files[0].sha256 === (list.testFiles ?? list.extras).sha256, files);
     const newest = Object.keys(list.builds.reduce((a, b) => ({ ...a, ...b.files }), {}));
     for (const p of newest) {
       await visit('?player=' + p, true);

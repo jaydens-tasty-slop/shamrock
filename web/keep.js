@@ -173,7 +173,7 @@ function renderExtras(all) {
   if (!extras) return;
   $('extras-credits').href = new URL(extras.credits, page.list);
   const { build, playerId } = page.current() ?? {};     // a card without the Video Player gets no videos
-  $('extras-title').textContent = build?.files[playerId]?.videos && extras.files.some(f => f.type === 'video') ? 'Test music, books and videos' : 'Test music and books';
+  $('extras').querySelector('b').textContent = build?.files[playerId]?.videos && extras.files.some(f => f.type === 'video') ? 'Test music, books and videos' : 'Test music and books';
   $('extras-add').textContent = on ? 'On' : 'Add';
   $('extras-add').hidden = on && !!here?.whole;
   $('extras-what').textContent = on ? "On every player's card" : here?.whole ? 'Here, but not on the cards' : `Nine formats and covers, ${MB(extras.size - (here?.got ?? 0))} MB. The player starts again, with another card.`;

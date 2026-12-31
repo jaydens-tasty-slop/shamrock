@@ -41,6 +41,24 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 
 class Wrong extends Error {}
 
+// The pieces of ENTRY that are here, into BYTES. Resolves to where they end.
+async function fill(bytes, { id, got }) {
+  let at = 0;
+  for (let n = 0; at < got; n++) {
+    const piece = await read('pieces', s => s.get([id, n])).catch(() => null);
+    if (!piece) break;
+    bytes.set(new Uint8Array(piece), at);
+    at += piece.byteLength;
+  }
+  return at;
+}
+
+// A file that is here whole and right, else null. into: where its bytes go
+export async function fromShelf(file, into = new Uint8Array(file.size)) {
+  const entry = await read('builds', s => s.get(idOf(file))).catch(() => null);
+  return entry?.whole && await fill(into, entry) === file.size && await right(into.subarray(0, file.size), file) ? into : null;
+}
+
 // The rest of a file, from byte AT on, in pieces as they come.
 async function* rest(address, at, size, signal) {
   const res = await fetch(address, { signal, headers: at ? { Range: `bytes=${at}-` } : {} });
@@ -63,9 +81,11 @@ async function* rest(address, at, size, signal) {
 // is an error; else it is only fetched again next time. aside: used if it is here, but
 // not stored, so what is stays. One package is in
 // memory at a time (once: the emulator may have it, nobody else needs it), and one download of a build at a time.
+// A file may have a start, { size, sha256 }: an earlier version that it begins with. If that is here, only the rest
+// is fetched. tries: how often without a byte before it gives up.
 export const take = what => navigator.locks ? navigator.locks.request('build ' + idOf(what.file), () => fetchBuild(what)) : fetchBuild(what);
 
-async function fetchBuild({ build, playerId, full, file, address, keep = false, aside = false, onProgress = () => {}, signal }) {
+async function fetchBuild({ build, playerId, full, file, address, keep = false, aside = false, tries: most = TRIES, onProgress = () => {}, signal }) {
   const { files: _, ...about } = build;
   const id = idOf(file), name = file.url.split('/').pop();
   address = new URL(address);
@@ -94,18 +114,15 @@ async function fetchBuild({ build, playerId, full, file, address, keep = false, 
   }
 
   const bytes = new Uint8Array(file.size);
-  for (let n = 0, at = 0; at < entry.got; n++) {
-    const piece = await read('pieces', s => s.get([id, n])).catch(() => null);
-    if (!piece) { entry.got = at; entry.whole = false; break; }
-    bytes.set(new Uint8Array(piece), at);
-    at += piece.byteLength;
-  }
-  let got = entry.got;
+  let got = await fill(bytes, entry);
+  if (got < entry.got) { entry.got = got; entry.whole = false; }
+  let joined = false;
   onProgress(got);
   if (entry.whole) {
     if (await right(bytes, file)) return { name, bytes, once: true };
     got = entry.got = 0; entry.whole = false;           // damaged: from the start
   }
+  if (!got && file.start && await fromShelf(file.start, bytes)) { joined = true; onProgress(got = file.start.size); }
 
   for (let tries = 0; got < file.size;) {
     const from = got;
@@ -124,12 +141,13 @@ async function fetchBuild({ build, playerId, full, file, address, keep = false, 
     } catch (e) {
       if (signal?.aborted || e instanceof Wrong || isFull(e) || keep && !stored) throw e;
       tries = got > from ? 1 : tries + 1;
-      if (tries >= (keep || got ? TRIES : navigator.onLine === false ? 1 : 2)) throw new Error(navigator.onLine === false ? 'No connection.' : 'The connection broke off.', { cause: e });
+      if (tries >= (keep || got ? most : navigator.onLine === false ? 1 : 2)) throw new Error(navigator.onLine === false ? 'No connection.' : 'The connection broke off.', { cause: e });
       await pause(500 * 2 ** tries);
     }
   }
   if (!await right(bytes, file)) {
     await remove(id).catch(() => {});
+    if (joined) return fetchBuild({ build, playerId, full, file: { ...file, start: null }, address, keep, aside, tries: most, onProgress, signal });     // all of it, then
     throw new Error('The download was damaged, so it was thrown away.');
   }
   entry.whole = true;

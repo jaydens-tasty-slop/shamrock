@@ -7,10 +7,11 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
+// web: the folder. sentOf: { path: bytes }. noRange: it always sends all. spoiled: a path whose next answer has a wrong byte.
 // serve: files that stand in for the ones in web/, by path ('/builds.json').
 // asked: { path: what came after its last '?' }. held: a path that is answered (404) only after release(). down: no connection. cut: { path: bytes }, where the next answer for it breaks off.
 export async function startServer(WEB = path.join(ROOT, 'web')) {
-  const server = { serve: {}, down: false, cut: {}, requests: [], asked: {}, ranges: [], sent: 0, pageLoads: 0 };
+  const server = { web: WEB, serve: {}, sentOf: {}, noRange: false, spoiled: '', down: false, cut: {}, requests: [], asked: {}, ranges: [], sent: 0, pageLoads: 0 };
   const http = createServer(async (q, r) => {
     if (server.down) { q.socket.destroy(); return; }
     const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
@@ -20,13 +21,15 @@ export async function startServer(WEB = path.join(ROOT, 'web')) {
     if (server.held && p.endsWith(server.held)) await new Promise(done => { server.release = done; });
     try {
       const name = p.replace(/^\/sub/, '').replace(/\/$/, '/index.html');
-      const all = Buffer.from(server.serve[name] ?? await readFile(path.join(WEB, name)).catch(() => readFile(path.join(WEB, name + '.html'))));     // as GitHub Pages
-      const range = /^bytes=(\d+)-$/.exec(q.headers.range ?? ''), from = range ? +range[1] : 0;
+      const all = Buffer.from(server.serve[name] ?? await readFile(path.join(server.web, name)).catch(() => readFile(path.join(server.web, name + '.html'))));     // as GitHub Pages
+      const range = /^bytes=(\d+)-$/.exec(!server.noRange && q.headers.range || ''), from = range ? +range[1] : 0;
       if (range) server.ranges.push(from);
       const body = all.subarray(from), headers = { 'Content-Type': TYPES[path.extname(name)] || (path.extname(name) ? 'application/octet-stream' : 'text/html'), 'Content-Length': body.length };
       if (range) headers['Content-Range'] = `bytes ${from}-${all.length - 1}/${all.length}`;
       r.writeHead(range ? 206 : 200, headers);
+      if (server.spoiled === name) { server.spoiled = ''; body[body.length - 1] ^= 1; }     // of this answer's own copy
       const cut = server.cut[name];
+      server.sentOf[name] = (server.sentOf[name] ?? 0) + (cut ?? body.length);
       if (cut !== undefined) {
         delete server.cut[name];
         server.sent += cut;
@@ -35,7 +38,7 @@ export async function startServer(WEB = path.join(ROOT, 'web')) {
       }
       server.sent += body.length;
       r.end(body);
-    } catch { r.writeHead(404, { 'Content-Type': 'text/html' }).end(await readFile(path.join(WEB, '404.html'))); }
+    } catch { r.writeHead(404, { 'Content-Type': 'text/html' }).end(await readFile(path.join(server.web, '404.html'))); }
   }).listen(0, '127.0.0.1');
   await new Promise(r => http.on('listening', r));
   server.http = http;

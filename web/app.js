@@ -1,6 +1,6 @@
 import { PLAYERS, deviceOf, flavorsOf } from './players.js';
 import { goOffline, outdated, reload } from './offline.js';
-import { take, shelf } from './shelf.js';
+import { fromShelf, idOf, shelf, take } from './shelf.js';
 import { asBuild, extrasOn, removeExtras, setUpKeeping, showKeeping, withKept } from './keep.js';
 import { openBuilds, openPlayers, setUpPicker, shortName } from './picker.js';
 import { realScale, setUpRealSize } from './real-size.js';
@@ -473,13 +473,20 @@ const packageOf = ({ build, playerId, full }) => {
 // without them if they can't be had now.
 async function wantedExtras(live) {
   if (!extras || !DEMO && !extrasOn()) return null;
+  const { start } = extras, before = start && (await shelf()).some(e => e.whole && e.id === idOf(start));
   try {
-    const { bytes } = await take({ ...asBuild(extras), address: new URL(extras.url, LIST), keep: !DEMO, aside: !!DEMO,
+    const { bytes } = await take({ ...asBuild(extras), address: new URL(extras.url, LIST), keep: !DEMO, aside: !!DEMO, ...(before && { tries: 2 }),
       onProgress: got => live() && overlay('Loading', `${DEMO ? 'Its files' : 'Test files'}, ${MB(got)} of ${MB(extras.size)} MB`, { progress: got / extras.size }) });
     if (!DEMO) removeExtras(extras).catch(e => console.warn('Old test files stay:', e));
-    return { bytes, files: extras.files };
+    return { bytes, files: extras.files, sha256: extras.sha256 };
   } catch (e) {
-    console.warn('No test music:', e);
+    console.warn('No test files:', e);
+    const bytes = before && await fromShelf(start);
+    if (bytes) {            // the earlier version's, which the list has first
+      if (live()) note(`The new test files are not here yet, the earlier ones are on the card: ${e.message}`);
+      let left = start.size;
+      return { bytes, files: extras.files.filter(f => (left -= f.size) >= 0), sha256: start.sha256 };
+    }
     if (live()) note(`The test files are not on the card now: ${e.message}`);
     return null;
   }
@@ -506,7 +513,7 @@ async function start() {
     const more = await wantedExtras(live);
     if (!live()) return;
     // a plugin opened by a link gets a new card each time
-    const name = job.open ? null : await cardName(job.playerId, file.bytes, more && extras.sha256) + (AS ? `#${AS}` : '');
+    const name = job.open ? null : await cardName(job.playerId, file.bytes, more?.sha256) + (AS ? `#${AS}` : '');
     const card = name && await loadCard(name).catch(e => { console.warn('No kept card:', e); return null; });
     const { createEmulator } = await import(EMULATOR);
     const e = await createEmulator({
@@ -759,7 +766,9 @@ let listError = '';
 try {
   const res = await fetch(LIST, { cache: 'no-cache' });
   if (!res.ok) throw new Error(res.status);
-  ({ builds, extras = null } = await res.json());
+  const list = await res.json();
+  ({ builds } = list);
+  extras = list.testFiles ?? list.extras ?? null;
 } catch (e) { listError = "Couldn't load the list of builds. You can still open a file."; console.warn(e); }
 const kept = (await shelf()).filter(e => e.keep && e.whole && e.playerId);
 builds = withKept(builds, kept);

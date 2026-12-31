@@ -4,14 +4,16 @@
 web/builds/ (docs/interface.md).
 
     tools/builds.py add PACKAGE.tar.xz... [--dev --source URL] [--title T] [--note TEXT]
-    tools/builds.py extras FOLDER      test music, books and videos for every player's card
+    tools/builds.py extras FOLDER [--start SHA256]
     tools/builds.py list
 
 Packages of one version (their MANIFEST's) are one build. A dev build
 (tools/dev_build.py) needs the address of its exact source; its branch and
 commit are in its MANIFEST, and its note if it has one: what is new, in a few words.
 A note given here goes before that. The page starts with a small copy of each package (tools/slim.py) and
-offers the full one. The newest DEV_KEEP dev builds stay, and
+offers the full one. extras: test music, books and videos for every player's card;
+--start: the checksum of an earlier version's files.bin that this one begins with, so that
+who has it fetches only the rest. The newest DEV_KEEP dev builds stay, and
 an older one with a player's last package."""
 
 import argparse
@@ -20,6 +22,7 @@ import hashlib
 import json
 import shutil
 import tarfile
+from itertools import accumulate
 from pathlib import Path
 
 from slim import slim
@@ -125,18 +128,32 @@ def extras(args: argparse.Namespace) -> None:
     out = WEB / "builds/extras"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    files = []
+    files, so_far, start = [], hashlib.sha256(), None
     with (out / "files.bin").open("wb") as f:
         for item in listed:
             data = (args.folder / "card" / item["path"]).read_bytes()
             if hashlib.sha256(data).hexdigest() != item["sha256"]:
                 raise SystemExit(f"{item['path']}: not the file that was listed")
             f.write(data)
+            so_far.update(data)
+            if so_far.hexdigest() == args.start:
+                start = {"size": f.tell(), "sha256": args.start}
             files.append({"path": item["path"], "size": len(data), "type": item["type"]}
                          | ({"needs": NEEDS[item["type"]]} if item["type"] in NEEDS else {}))
+    if args.start and not start:
+        raise SystemExit(f"these files don't begin with {args.start}")
     shutil.copyfile(args.folder / "CREDITS.md", out / "CREDITS.md")
-    LIST.write_text(json.dumps(read() | {"extras": entry(out / "files.bin") | {
-        "credits": str((out / "CREDITS.md").relative_to(WEB)), "files": files}}, indent=1) + "\n")
+    credits = {"credits": str((out / "CREDITS.md").relative_to(WEB))}
+    listed = {"extras": entry(out / "files.bin") | credits | {"files": files}}
+    if start:
+        # A page from before testFiles would fetch all of it again: it goes on with the start.
+        whole = (out / "files.bin").read_bytes()
+        (out / "start.bin").write_bytes(whole[:start["size"]])
+        ends = accumulate(f["size"] for f in files)
+        listed = {"testFiles": listed["extras"] | {"start": start},
+                  "extras": entry(out / "start.bin") | credits | {
+                      "files": [f for f, end in zip(files, ends) if end <= start["size"]]}}
+    LIST.write_text(json.dumps({k: v for k, v in read().items() if k != "testFiles"} | listed, indent=1) + "\n")
     print(f"extras: {len(files)} files")
 
 
@@ -153,6 +170,7 @@ def main() -> None:
     a.set_defaults(run=add)
     e = sub.add_parser("extras")
     e.add_argument("folder", type=Path)
+    e.add_argument("--start")
     e.set_defaults(run=extras)
     sub.add_parser("list").set_defaults(run=lambda _: [print(b["kind"], b["id"], *b["files"])
                                                        for b in load()])
