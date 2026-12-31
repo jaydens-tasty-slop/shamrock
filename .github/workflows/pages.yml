@@ -22,8 +22,8 @@ jobs:
         run: make wasm EMCC_RUN="docker run --rm -u $(id -u) -v $PWD:/src -w /src docker.io/emscripten/emsdk:4.0.10"
       - name: The builds it offers
         run: |
-          tools/fetch-release.sh 5fbdff377b-261231 yp3
-          tools/fetch-release.sh 5fbdff377b-261231 ts17
+          tools/fetch-release.sh 8e6f7061fd-261228 yp3
+          tools/fetch-release.sh 8e6f7061fd-261228 ts17
           tools/fetch-dev.sh
           tools/fetch-extras.sh
         env:

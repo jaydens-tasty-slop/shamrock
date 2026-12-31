@@ -72,7 +72,7 @@ own open drivers use.
     make                    # build/shamrock, the headless program
     make window             # build/shamrock-window: the same, in a window (SDL2)
     make wasm               # web/emu/shamrock.wasm; uses podman and Emscripten
-    tools/fetch-release.sh 5fbdff377b-261231 yp3 ts17
+    tools/fetch-release.sh 8e6f7061fd-261228 yp3 ts17
     python3 -m http.server -d web
 
 `build/shamrock` without arguments prints its commands. `cpu PERCENT` slows the CPU
