@@ -59,19 +59,21 @@ try {
   down = true; for (const c of open) c.destroy();
   for (const p of players) {
     await visit('?player=' + p);
+    const videos = await page.evaluate(async p => (await (await fetch('builds.json')).json()).builds.find(b => b.files[p]).files[p].videos ?? false, p);
+    check(`${p}: videos are ${videos ? '' : 'not '}among the test files`, (await text('extras-title')).includes('videos') === videos, await text('extras-title'));
     await page.click('#start');
     await page.waitForFunction(() => document.getElementById('start').hidden || document.getElementById('start').classList.contains('error'), null, { timeout: 60000 });
     await page.waitForTimeout(9000);
     check(`${p} runs without a connection: ${await text('build-sub')} ${await text('card-note')}`, await page.evaluate(() => document.getElementById('start').hidden), await text('start-sub'));
     await shot(p);
-    // Home, Files, Playlists (the last: there are no Books without Reader), All test tracks
+    // Home, Files, Playlists (the last but for Videos, which the card has if the build can play them), All test tracks
     const at = async sel => page.locator(sel).first().boundingBox(), press = async (x, y, wait = 1500) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(wait); };
     if (await page.locator('.pad').count()) {
       const pad = await at('.pad'), key = (x, y) => press(pad.x + pad.width * x, pad.y + pad.height * y);
       const home = '.key:text("Power")';
       if (p === 'ts17') { const k = await at(home); await press(k.x + k.width / 2, k.y + k.height / 2, 1500); }
       if (p === 'yp3') await key(.2, .2);           // between Up and Left
-      await key(.5, .5); await key(.5, .1); await key(.5, .5); await key(.5, .5);
+      await key(.5, .5); await key(.5, .1); if (videos) await key(.5, .1); await key(.5, .5); await key(.5, .5);
       await page.waitForTimeout(4000);
       await page.evaluate(() => { heard.frames = heard.max = 0; }); await page.waitForTimeout(3000);
       const h = await page.evaluate(() => heard);

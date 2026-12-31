@@ -1,11 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Puts the test music and books (tools/builds.py extras) into the site. They
+# Puts the test music, books and videos (tools/builds.py extras) into the site. They
 # are a prerelease's file, so the repository stays small.
 set -eu
 cd "$(dirname "$0")/.."
-tag=test-files-261223b
-sum=503081afe0a722febdbbaaab9dde62c0fc4af080bdea001fe60650c2514eaf70
+tag=test-files-261231
+sum=6da25fc8f6a765a687e9087e7d5f674e9ee3fdbe7e6e2334392f1058e6b7153f
 mkdir -p build/packages
 rm -rf build/packages/test-files
 mkdir build/packages/test-files

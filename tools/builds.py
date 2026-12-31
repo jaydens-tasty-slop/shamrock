@@ -4,7 +4,7 @@
 web/builds/ (docs/interface.md).
 
     tools/builds.py add PACKAGE.tar.xz... [--dev --source URL] [--title T] [--note TEXT]
-    tools/builds.py extras FOLDER      test music and books for every player's card
+    tools/builds.py extras FOLDER      test music, books and videos for every player's card
     tools/builds.py list
 
 Packages of one version (their MANIFEST's) are one build. A dev build
@@ -103,14 +103,20 @@ def add(args: argparse.Namespace) -> None:
         if note := args.note or build.get("note") or m.get("note"):
             build["note"] = note
         slim(package, quick, all_fonts=args.dev)
-        build["files"][player(m)] = entry(quick) | {"full": entry(folder / package.name)}
+        file = entry(quick) | {"full": entry(folder / package.name)}
+        with tarfile.open(quick) as t:
+            if "card/" + VIDEO_PLAYER in t.getnames():
+                file["videos"] = True
+        build["files"][player(m)] = file
         print(f"{kind} {version}: {player(m)}")
     builds.sort(key=lambda b: b["date"], reverse=True)
     save(builds)
 
 
 # What a type of file is good for only with a plugin on the card
-NEEDS = {"book": ".rockbox/rocks/apps/reader.rock", "model": ".rockbox/rocks/apps/rockgpt.rock"}
+VIDEO_PLAYER = ".rockbox/rocks/viewers/videoplayer.rock"
+NEEDS = {"book": ".rockbox/rocks/apps/reader.rock", "model": ".rockbox/rocks/apps/rockgpt.rock",
+         "video": VIDEO_PLAYER, "subtitles": VIDEO_PLAYER}
 
 
 def extras(args: argparse.Namespace) -> None:

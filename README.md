@@ -52,7 +52,8 @@ computer the keyboard's keys are beside the player.
 The page works without a connection: it starts from the browser's own copy. *Keep* beside a build
 keeps that one until you delete it, *Keep all* under *More* every player's newest. On an
 iPhone add it to the Home Screen first (Share, Add to Home Screen) and keep them there; what
-Safari keeps isn't shared with it. *More* also adds test music and books to the players' cards.
+Safari keeps isn't shared with it. *More* also adds test music and books to the players'
+cards, and videos where the build has the Video Player.
 
 *Real size*, there too, draws the screen as large as it is on the player, to see what is
 too small for a finger. The page knows the iPhones; on anything else a bank card tells it the

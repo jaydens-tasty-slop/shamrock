@@ -15,8 +15,8 @@ const emu = await createEmulator({ player, file: { name, bytes, once }, extras, 
   the page doesn't need the bytes again, so they are moved to the worker, not copied.
 - `extras`: null, or more files for the card: `{ bytes, files: [{ path, size, type, needs }] }`,
   `bytes` holding them one after the other. A file is left out if the card lacks the file it
-  `needs` (a book without Reader), a `model` if the card has it already. A card with extras
-  is another card: keep what `saveCard()` gives apart.
+  `needs` (a book without Reader, a video without the Video Player), a `model` if the card has
+  it already. A card with extras is another card: keep what `saveCard()` gives apart.
 - `open`: null, or what the player starts with: `{ plugin, file }`, a plugin of the build as
   `"apps/clock"` (or a folder of them, `"games/sgt_puzzles/"`) and, if it opens one, a file by its path on the card. It is set up on the card, so don't keep that card.
 - `card`: what `saveCard()` returned earlier for the same file, all of it, the
@@ -98,8 +98,9 @@ kind, source, note, files }] }`; a dev build has `branch` and `commit` too. `not
 one, is what is new in a few words (`--note`, up to 80 characters); without it the list shows nothing there. `files` has
 one entry per player, `{ url, size, full: { url, size } }`: the page starts with
 the small package at `url` (`tools/slim.py`) and offers `full`. Both have a `sha256`: a
-download counts only if it matches. `extras`, beside `builds`: test music and books in one
-file (`tools/builds.py extras`), `{ url, size, sha256, credits, files }`.
+download counts only if it matches. `videos`: true if the build has the Video Player. `extras`,
+beside `builds`: test music, books and videos in one file (`tools/builds.py extras`),
+`{ url, size, sha256, credits, files }`; `tools/test_videos.py` makes the videos.
 
 A dev build is `tools/dev_build.py`'s, published by `tools/publish_dev.sh` as a
 prerelease of this repository with the archive of its exact source. The newest

@@ -1,7 +1,7 @@
 import { PLAYERS, deviceOf, flavorsOf } from './players.js';
 import { goOffline, outdated, reload } from './offline.js';
 import { take, shelf } from './shelf.js';
-import { asBuild, extrasOn, setUpKeeping, showKeeping, withKept } from './keep.js';
+import { asBuild, extrasOn, removeExtras, setUpKeeping, showKeeping, withKept } from './keep.js';
 import { openBuilds, openPlayers, setUpPicker, shortName } from './picker.js';
 import { realScale, setUpRealSize } from './real-size.js';
 import { openSpeedTest } from './speed-test.js';
@@ -27,7 +27,7 @@ const EMULATOR = params.has('fake') ? './fake/emulator.js' : './emu/emulator.js'
 const LIST = new URL(params.has('fake') ? 'fake/builds.json' : 'builds.json', ROOT);
 
 let builds = [];
-let extras = null;      // test music and books, from the list
+let extras = null;      // test music, books and videos, from the list
 let current = null;     // { playerId, build?, full?, file?, open? }
 let emu = null, keeper = null, starting = false, paused = false;
 
@@ -469,17 +469,18 @@ const packageOf = ({ build, playerId, full }) => {
   return full && f.full || f;
 };
 
-// The test music and books, if they are wanted on the cards. A player starts
+// The test files, if they are wanted on the cards. A player starts
 // without them if they can't be had now.
 async function wantedExtras(live) {
   if (!extras || !DEMO && !extrasOn()) return null;
   try {
     const { bytes } = await take({ ...asBuild(extras), address: new URL(extras.url, LIST), keep: !DEMO, aside: !!DEMO,
-      onProgress: got => live() && overlay('Loading', `${DEMO ? 'Its files' : 'Test music and books'}, ${MB(got)} of ${MB(extras.size)} MB`, { progress: got / extras.size }) });
+      onProgress: got => live() && overlay('Loading', `${DEMO ? 'Its files' : 'Test files'}, ${MB(got)} of ${MB(extras.size)} MB`, { progress: got / extras.size }) });
+    if (!DEMO) removeExtras(extras).catch(e => console.warn('Old test files stay:', e));
     return { bytes, files: extras.files };
   } catch (e) {
     console.warn('No test music:', e);
-    if (live()) note(`The test music and books are not on the card now: ${e.message}`);
+    if (live()) note(`The test files are not on the card now: ${e.message}`);
     return null;
   }
 }

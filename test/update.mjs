@@ -21,6 +21,8 @@ async function visit(q, offline = false) {
   await page.goto(SITE + q);
   await page.waitForFunction(() => self.crossOriginIsolated && !document.body.classList.contains('loading'), null, { timeout: 30000 });
 }
+// The test files that are on the shelf, of all versions
+const testFiles = () => page.evaluate(async () => (await (await import('./shelf.js')).shelf()).filter(e => !e.playerId));
 const kept = () => page.evaluate(async () => (await Promise.all((await caches.keys()).map(async c => (await (await caches.open(c)).keys()).map(r => `${c} ${new URL(r.url).pathname.split('/').pop()}`)))).flat().sort());
 async function keepAll() {
   // an older page has it all in one list
@@ -46,6 +48,8 @@ try {
     const now = await kept();
     console.log(`update: gone ${JSON.stringify(was.filter(f => !now.includes(f)))}\nupdate: new ${JSON.stringify(now.filter(f => !was.includes(f)))}`);
     const list = await page.evaluate(async () => (await fetch('builds.json')).json());
+    const files = await testFiles();
+    check('the new test files are kept, and only those', files.length === 1 && files[0].whole && files[0].sha256 === list.extras.sha256, files);
     const newest = Object.keys(list.builds.reduce((a, b) => ({ ...a, ...b.files }), {}));
     for (const p of newest) {
       await visit('?player=' + p, true);

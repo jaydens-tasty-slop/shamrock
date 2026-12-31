@@ -32,8 +32,12 @@ export const removeBuild = async file => { await remove(idOf(file)).catch(notDel
 export const stopKeeping = () => running?.abort();
 const notDeleted = e => say(`It couldn't be deleted: ${e.message}`);
 
-// Test music and books (the list's extras) are kept like a build of no player.
-export const asBuild = extras => ({ build: { id: 'extras', title: 'Test music and books' }, playerId: null, full: false, file: extras });
+// The test files (the list's extras) are kept like a build of no player.
+export const asBuild = extras => ({ build: { id: 'extras', title: 'Test files' }, playerId: null, full: false, file: extras });
+// Deletes the test files, all or all but EXTRAS: an earlier version's, which nothing shows any more
+export async function removeExtras(extras) {
+  for (const e of await shelf()) if (!e.playerId && e.id !== (extras && idOf(extras))) await remove(e.id);
+}
 const EXTRAS = 'shamrock-extras';
 export const extrasOn = () => { try { return localStorage.getItem(EXTRAS) === 'on'; } catch { return false; } };
 const setExtras = on => { try { on ? localStorage.setItem(EXTRAS, 'on') : localStorage.removeItem(EXTRAS); } catch { /* not kept, then */ } };
@@ -168,6 +172,8 @@ function renderExtras(all) {
   $('extras-credits').parentElement.hidden = !extras;
   if (!extras) return;
   $('extras-credits').href = new URL(extras.credits, page.list);
+  const { build, playerId } = page.current() ?? {};     // a card without the Video Player gets no videos
+  $('extras-title').textContent = build?.files[playerId]?.videos && extras.files.some(f => f.type === 'video') ? 'Test music, books and videos' : 'Test music and books';
   $('extras-add').textContent = on ? 'On' : 'Add';
   $('extras-add').hidden = on && !!here?.whole;
   $('extras-what').textContent = on ? "On every player's card" : here?.whole ? 'Here, but not on the cards' : `Nine formats and covers, ${MB(extras.size - (here?.got ?? 0))} MB. The player starts again, with another card.`;
@@ -186,13 +192,14 @@ export function setUpKeeping(p) {
   $('keep-all').addEventListener('click', () => keep(newest()));
   $('extras-add').addEventListener('click', async () => {
     if (!await keep([asBuild(page.extras())])) return;
+    await removeExtras(page.extras()).catch(notDeleted);
     setExtras(true);
     page.restart();
   });
   $('extras-remove').addEventListener('click', async () => {
     const was = extrasOn();
     setExtras(false);
-    await remove(idOf(page.extras())).catch(err => say(`They couldn't be deleted: ${err.message}`));
+    await removeExtras().catch(err => say(`They couldn't be deleted: ${err.message}`));
     if (was) page.restart(); else render();
   });
   $('keep-stop').addEventListener('click', () => running?.abort());
